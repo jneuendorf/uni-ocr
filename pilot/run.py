@@ -19,6 +19,7 @@ import math
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 PILOT = Path(__file__).parent
 
@@ -40,8 +41,8 @@ MODELS = {
     "glm-ocr": ("mlx-community/GLM-OCR-4bit", "Text Recognition:"),
     "qwen3-vl-4b": ("mlx-community/Qwen3-VL-4B-Instruct-4bit", PROMPT_GENERIC),
     "qwen3-vl-8b": ("mlx-community/Qwen3-VL-8B-Instruct-4bit", PROMPT_GENERIC),
-    "apple-vision": (None, None),  # macOS text recognizer, reader C for text; not an MLX model
 }
+VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 CACHE = PILOT / "cache"
@@ -61,19 +62,21 @@ def image_dpi(img) -> float:
     return max(w / math.hypot(a, b), h / math.hypot(c, d)) * 72
 
 
-def vision_lines(im) -> list:
+def vision_lines(im) -> list[Any]:
     """Apple Vision text lines (accurate mode, German first) as observations."""
+    import importlib
     import io
 
-    import Vision
-    from Foundation import NSData
+    # pyobjc generates these modules at runtime, so type checkers can't see their members: use Any
+    vision: Any = importlib.import_module("Vision")
+    foundation: Any = importlib.import_module("Foundation")
 
     buf = io.BytesIO()
     im.convert("RGB").save(buf, "PNG")
-    req = Vision.VNRecognizeTextRequest.alloc().init()
+    req = vision.VNRecognizeTextRequest.alloc().init()
     req.setRecognitionLanguages_(["de-DE", "en-US"])
-    Vision.VNImageRequestHandler.alloc().initWithData_options_(
-        NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())), None
+    vision.VNImageRequestHandler.alloc().initWithData_options_(
+        foundation.NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())), None
     ).performRequests_error_([req], None)
     return list(req.results() or [])
 
@@ -92,7 +95,7 @@ def upright_turns(im) -> int:
     return votes.index(max(votes))
 
 
-def read_apple_vision(scan: Path) -> tuple[str, dict]:
+def read_apple_vision(scan: Path) -> tuple[str, dict[str, Any]]:
     """Plain text lines, top to bottom (input is already upright). No Markdown, no LaTeX:
     Vision can't read math, so cer_math is meaningless for it; cer_text and umlaut_words count."""
     from PIL import Image
@@ -138,16 +141,21 @@ def pdf_pages(pdf: Path) -> list[Path]:
 
     doc = pdfium.PdfDocument(pdf)
     outs = [CACHE / f"{pdf.stem}-p{i + 1:03}.png" for i in range(len(doc))]
-    for page, out in zip(doc, outs):
+    for page, out in zip(doc, outs, strict=True):
         if fresh(out, pdf):
             continue
-        imgs = list(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]))
+        imgs = [
+            o
+            for o in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE])
+            if isinstance(o, pdfium.PdfImage)
+        ]
         # reading order: top edge first (PDF y points up), then left edge
         imgs.sort(key=lambda o: (-round(o.get_bounds()[3] / 20), o.get_bounds()[0]))
         # ponytail: anything drawn outside the images (vector text, stamps) is dropped when a
         # page has images; scanned PDFs have none. Render + crop if that ever matters.
+        scale: Any = 300 / 72  # pypdfium2 annotates scale as int, but takes floats
         pieces = [(upright(i.get_bitmap().to_pil()), image_dpi(i)) for i in imgs] or [
-            (upright(page.render(scale=300 / 72).to_pil()), 300)
+            (upright(page.render(scale=scale).to_pil()), 300)
         ]
         dpi = round(max(d for _, d in pieces))
         out.parent.mkdir(exist_ok=True)
@@ -214,7 +222,7 @@ def inputs(pattern: str) -> list[Path]:
     return pages
 
 
-def token_prob_stats(logprobs: list[float]) -> dict:
+def token_prob_stats(logprobs: list[float]) -> dict[str, float]:
     if not logprobs:
         return {}
     probs = sorted(math.exp(lp) for lp in logprobs)
@@ -236,7 +244,7 @@ def chosen_logprob(token, logprobs) -> float | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", nargs="?", choices=MODELS)
+    ap.add_argument("model", nargs="?", choices=[*MODELS, VISION])
     ap.add_argument("--selftest", action="store_true", help="check orientation detection")
     ap.add_argument(
         "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
@@ -256,7 +264,7 @@ def main() -> None:
     if not todo:
         sys.exit(f"nothing to do ({len(scans)} scans, all done for {args.model})")
 
-    if args.model == "apple-vision":
+    if args.model == VISION:
         for scan in todo:
             t0 = time.perf_counter()
             out, meta = read_apple_vision(scan)
@@ -267,12 +275,15 @@ def main() -> None:
         return
 
     import mlx.core as mx
-    from mlx_vlm import load, stream_generate
+    from mlx_vlm.generate import stream_generate
     from mlx_vlm.prompt_utils import apply_chat_template
+    from mlx_vlm.utils import load
 
     repo, prompt = MODELS[args.model]
     model, processor = load(repo)
-    chat_prompt = apply_chat_template(processor, model.config, prompt, num_images=1)
+    # mlx-vlm's annotations don't match its own return types, so treat these as Any
+    proc: Any = processor
+    chat_prompt: Any = apply_chat_template(processor, model.config, prompt, num_images=1)
 
     for scan in todo:
         mx.reset_peak_memory()
@@ -280,7 +291,7 @@ def main() -> None:
         text, lps, last = [], [], None
         for r in stream_generate(
             model,
-            processor,
+            proc,
             chat_prompt,
             image=str(scan),
             max_tokens=args.max_tokens,

@@ -19,8 +19,8 @@ from rapidfuzz.distance import Levenshtein
 
 PILOT = Path(__file__).parent
 
-MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
-CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
+MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.DOTALL)
+CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 GERMAN_RE = re.compile(r"[äöüÄÖÜß]")
 # LaTeX that changes spacing/sizing but not meaning
 MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|qquad)|\s+")
@@ -46,7 +46,7 @@ MATH_SYNONYMS = {
 
 def norm_math(m: str) -> str:
     for k in sorted(MATH_SYNONYMS, key=len, reverse=True):
-        m = re.sub(re.escape(k) + r"(?![a-zA-Z])", lambda _: MATH_SYNONYMS[k], m)
+        m = re.sub(re.escape(k) + r"(?![a-zA-Z])", lambda _, v=MATH_SYNONYMS[k]: v, m)
     return MATH_NOISE_RE.sub("", m)
 
 
@@ -84,7 +84,7 @@ def word_recall(pred: str, truth: str, umlaut_only: bool = False) -> float | Non
     return sum(w in pred_words for w in words) / len(words)
 
 
-def score(pred_md: str, truth_md: str) -> dict:
+def score(pred_md: str, truth_md: str) -> dict[str, float | None]:
     (pp, pm, pc), (tp, tm, tc) = split(pred_md), split(truth_md)
     return {
         "cer_all": cer(norm(pred_md), norm(truth_md)),
@@ -181,7 +181,7 @@ def selftest() -> None:
         "# Folgen\nEine Folge heisst konvergent, wenn $\\left| a_n - a \\right| < \\epsilon$ gilt.",
         truth,
     )
-    assert s["cer_math"] == 0.0 and s["umlaut_words"] == 0.0 and 0 < s["cer_text"] < 0.05, s
+    assert s["cer_math"] == 0.0 and s["umlaut_words"] == 0.0 and 0 < (s["cer_text"] or 0) < 0.05, s
     assert norm_math(r"\varepsilon \geq 0, \leq") == norm_math(r"\epsilon\ge 0,\le")
     assert norm_math(r"\geqslant") != norm_math(r"\ge slant")  # no partial-command rewrites
     # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
