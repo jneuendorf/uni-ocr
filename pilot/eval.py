@@ -4,7 +4,7 @@
     uv run pilot/eval.py -v         # plus one row per page
     uv run pilot/eval.py --selftest
 
-Ground truth: pilot/truth/<page>.md (Markdown, math as $...$ / $$...$$, code fenced).
+Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc. (Markdown, math as $...$ / $$...$$, code fenced).
 Model output: pilot/runs/<model>/<page>.md (+ .json from run.py).
 Lower CER is better; 0 = perfect.
 """
@@ -114,9 +114,10 @@ def main() -> None:
     print("|" + "---|" * (len(COLS) + 2))
     for run in sorted(p for p in (PILOT / "runs").glob("*") if p.is_dir()):
         rows = []
-        for page, truth in truths.items():
-            pred = run / f"{page}.md"
-            if not pred.exists():
+        for pred in sorted(run.glob("*.md")):
+            page = pred.stem
+            truth = truths.get(page.split("@")[0])  # dpi/color variants share their master's truth
+            if truth is None:
                 continue
             meta = run / f"{page}.json"
             row = score(pred.read_text(), truth) | (json.loads(meta.read_text()) if meta.exists() else {})

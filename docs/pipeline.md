@@ -19,7 +19,7 @@ Since nothing is scanned yet, pick the format that's best for OCR and archiving:
 | Resolution | **300 dpi**, 400 dpi for small/pencil handwriting | VLMs downscale anyway, and >400 dpi just wastes space. |
 | Color | **Color** (or 8-bit gray if notes are single-color) | Colored pens/highlighting carry meaning, and binarizing too early destroys faint pencil. |
 | File format | **Lossless PNG or TIFF (LZW), one file per page** | Lossless masters let us re-run better models in 2 years. Skip the scanner's own PDF and OCR. |
-| Multi-page PDFs | Fine as a container: `pdfimages -all -p in.pdf scans/x` pulls each page's embedded scan out **unchanged** (no re-encode, no quality loss). Check `pdfimages -list in.pdf` first: one image per page, x-ppi ≥ 300. Several images per page, or a rotated page → `pdftoppm -r 300 -png` instead. | The scanner's PDF often wraps a JPEG, which is acceptable at high quality. Disable the scanner's OCR layer and "text enhancement" (both lossy). |
+| Multi-page PDFs | Fine as a container. Each page is rendered as a viewer shows it (several images and rotation handled), at the resolution of its sharpest image, and cached per page. | The scanner's PDF often wraps a JPEG, which is acceptable at high quality. Disable the scanner's OCR layer and "text enhancement" (both lossy). |
 | Bound notebooks | Phone scan (iOS document mode) is acceptable | Page-level JPEG at max quality. |
 | Naming | `NNNN.png` in scan order | Page order = filename order. |
 

@@ -8,3 +8,9 @@ pilot/scans/*
 pilot/truth/*
 !pilot/truth/0000-synthetic.md
 pilot/runs/
+!pilot/scans/0001-multipage.pdf
+!pilot/truth/0001-multipage-p00*.md
+pilot/masters/*
+!pilot/masters/0002-master.png
+!pilot/truth/0002-master.md
+pilot/cache/

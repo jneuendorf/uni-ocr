@@ -2,6 +2,12 @@
 
     uv run pilot/run.py MODEL [--pages GLOB] [--force]
 
+Inputs (pilot/scans/): images, and PDFs. Each PDF page is rendered as seen in a viewer (all
+images on it, rotation applied) at the resolution of its sharpest image, to
+pilot/cache/<pdf>-p001.png. Images in pilot/masters/ (400 dpi, color) become dpi/color
+variants pilot/cache/<name>@300-gray.png etc. for the scan-settings experiment. Cached files
+are reused until their source changes.
+
 Writes pilot/runs/<MODEL>/<page>.md (transcription) and <page>.json (time, tokens,
 peak memory, token-probability stats). Pages that already have output are skipped.
 """
@@ -36,6 +42,77 @@ MODELS = {
 }
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+CACHE = PILOT / "cache"
+VARIANT_DPI = (400, 300, 200)
+
+
+def fresh(out: Path, src: Path) -> bool:
+    return out.exists() and out.stat().st_mtime >= src.stat().st_mtime
+
+
+def image_dpi(img) -> float:
+    """Pixels per inch of a placed PDF image. pdfium's own metadata is wrong for rotated
+    images, so measure the transform: its (a, b) / (c, d) columns are the drawn width / height
+    vectors in points."""
+    w, h = img.get_px_size()
+    a, b, c, d, _, _ = img.get_matrix().get()
+    return max(w / math.hypot(a, b), h / math.hypot(c, d)) * 72
+
+
+def pdf_pages(pdf: Path) -> list[Path]:
+    """Render every page as a viewer shows it. A page may hold several (rotated) images, so
+    extracting the raw images would get placement and orientation wrong."""
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_c
+
+    doc = pdfium.PdfDocument(pdf)
+    outs = [CACHE / f"{pdf.stem}-p{i + 1:03}.png" for i in range(len(doc))]
+    for page, out in zip(doc, outs):
+        if fresh(out, pdf):
+            continue
+        imgs = list(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]))
+        dpi = max((image_dpi(i) for i in imgs), default=300)
+        # ponytail: renders at the sharpest image's dpi; a page mixing 600 and 200 dpi scans
+        # upsamples the 200 one, harmless but bigger files
+        out.parent.mkdir(exist_ok=True)
+        page.render(scale=round(dpi) / 72).to_pil().save(out, dpi=(round(dpi),) * 2)
+        print(f"rendered {out.name} at {round(dpi)} dpi ({len(imgs)} image(s))")
+    return outs
+
+
+def variants(master: Path) -> list[Path]:
+    """Lower-dpi and gray versions of a 400 dpi color master, for the scan-settings experiment."""
+    from PIL import Image
+
+    outs = []
+    for dpi in VARIANT_DPI:
+        for mode, tag in (("RGB", "color"), ("L", "gray")):
+            out = CACHE / f"{master.stem}@{dpi}-{tag}.png"
+            outs.append(out)
+            if fresh(out, master):
+                continue
+            im = Image.open(master)
+            src_dpi = round(im.info.get("dpi", (400,))[0])
+            im = im.convert(mode)
+            if dpi != src_dpi:  # area-averaging approximates a scanner sampling at lower dpi
+                im = im.resize((round(im.width * dpi / src_dpi), round(im.height * dpi / src_dpi)),
+                               Image.Resampling.BOX)
+            out.parent.mkdir(exist_ok=True)
+            im.save(out, dpi=(dpi, dpi))
+    return outs
+
+
+def inputs(pattern: str) -> list[Path]:
+    pages = []
+    for p in sorted((PILOT / "scans").glob(pattern)):
+        if p.suffix.lower() == ".pdf":
+            pages += pdf_pages(p)
+        elif p.suffix.lower() in IMAGE_EXT:
+            pages.append(p)
+    for p in sorted((PILOT / "masters").glob(pattern)):
+        if p.suffix.lower() in IMAGE_EXT:
+            pages += variants(p)
+    return pages
 
 
 def token_prob_stats(logprobs: list[float]) -> dict:
@@ -61,12 +138,12 @@ def chosen_logprob(token, logprobs) -> float | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("model", choices=MODELS)
-    ap.add_argument("--pages", default="*", help="glob over pilot/scans, e.g. '00*'")
+    ap.add_argument("--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'")
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
     ap.add_argument("--max-tokens", type=int, default=6000)
     args = ap.parse_args()
 
-    scans = sorted(p for p in (PILOT / "scans").glob(args.pages) if p.suffix.lower() in IMAGE_EXT)
+    scans = inputs(args.pages)
     out_dir = PILOT / "runs" / args.model
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]

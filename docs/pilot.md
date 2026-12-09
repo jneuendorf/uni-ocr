@@ -6,15 +6,20 @@ memory, before building the real pipeline. Plan and decisions: [todo.md](todo.md
 ## Layout
 
 ```
-pyproject.toml            # uv project: mlx-vlm, pillow, rapidfuzz
+pyproject.toml            # uv project: mlx-vlm, pillow, rapidfuzz, pypdfium2
 pilot/
-  scans/<page>.png        # your pilot scans (any of png/jpg/tif)
+  scans/<page>.png        # your pilot scans: png/jpg/tif, or multi-page PDFs
+  masters/<page>.png      # optional: 400 dpi color scans for the dpi/color experiment
+  cache/                  # derived inputs (PDF pages, master variants), rebuilt when the source changes
   truth/<page>.md         # ground truth for the same page name (Markdown, see below)
   runs/<model>/<page>.md  # model output   (written by run.py)
   runs/<model>/<page>.json  # seconds, tokens, peak memory, token-probability stats
-  run.py                  # run one model over all scans (skips pages already done)
+  run.py                  # run one model over all inputs (skips pages already done)
   eval.py                 # score all runs against truth
-  synthetic/0000-synthetic.typ  # printed smoke-test page (source of scans/0000-synthetic.png)
+  synthetic/build.sh      # rebuilds the synthetic test inputs below from their .typ sources
+    0000-synthetic.typ    #   printed page            -> scans/0000-synthetic.png (200 dpi)
+    0001-*.typ            #   2-page PDF; page 2 holds two scans, one stored sideways -> scans/0001-multipage.pdf
+    (0000 again)          #   at 400 dpi             -> masters/0002-master.png
 ```
 
 ## Steps
@@ -22,12 +27,15 @@ pilot/
 1. **Scan ~30 pages** into `pilot/scans/` (300 dpi, PNG), named so they sort: `0001-analysis-neat.png`,
    `0002-info2-code.png`, … Cover neat and messy handwriting, pencil, dense formulas, a function graph, an
    automaton, a table, and handwritten plus printed code.
-   Multi-page PDFs work too. Extract the embedded scans first (lossless, keeps the page number in the name):
-   ```bash
-   pdfimages -all -p notes.pdf pilot/scans/0100-analysis
-   ```
-   To settle dpi and color with numbers: scan 3 messy pages at 200/300/400 dpi, in color and in gray. Copy the same
-   truth file under each variant's name, and compare `cer_*` in `eval.py -v`.
+   **PDFs** can go into `scans/` as they are. `run.py` renders each page the way a PDF viewer shows it
+   (every image on the page, rotation applied) at the resolution of its sharpest image, and caches it as
+   `cache/<pdf>-p001.png`. Truth files use the same name (`truth/<pdf>-p001.md`). It doesn't extract the
+   raw images, because a page can hold several images or one stored sideways and rotated back by the PDF;
+   raw extraction would then return separate or sideways pieces.
+   **dpi/color experiment**: put ~3 messy pages scanned at **400 dpi in color** into `masters/`. `run.py`
+   derives `<page>@{400,300,200}-{color,gray}.png` and runs them all. `eval.py` scores every variant
+   against the master's single `truth/<page>.md`, so `eval.py -v` shows directly what lower dpi or gray costs.
+   (Downsampling by area-averaging is close to, but not exactly, what a scanner does at lower dpi.)
 2. **Run the models** (each downloads once into `~/.cache/huggingface`):
    ```bash
    uv run pilot/run.py paddleocr-vl
@@ -79,6 +87,13 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - `Weierstraß` → `Weierstrahß`: exactly the kind of German-name error the glossary is for.
 - Code not fenced, so the block type was lost.
 - Display formulas emitted as inline `\(…\)`, and `für alle` moved out of the formula.
+
+**PDF and variants** (same model):
+- `0001-multipage`: page 1 gives the same result as the PNG above. Page 2 (two images, one stored sideways)
+  comes out upright and complete, with 0% cer_text. Its 5.6% cer_math is only notation like `x^{2}` vs `x^2`.
+- `0002-master` variants: 400, 300 and 200 dpi, color or gray, all score within 2 points of each other
+  on this clean printed page. Expected, since print is easy. Only real pencil and handwriting will show
+  a difference.
 
 ## Not covered yet (next pilot steps)
 
