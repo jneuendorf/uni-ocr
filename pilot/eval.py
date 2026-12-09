@@ -63,10 +63,12 @@ def cer(pred: str, truth: str) -> float | None:
     return Levenshtein.distance(pred, truth) / len(truth)
 
 
-def german_word_recall(pred: str, truth: str) -> float | None:
-    """Share of truth words containing ä/ö/ü/ß that appear verbatim in the prediction."""
+def word_recall(pred: str, truth: str, umlaut_only: bool = False) -> float | None:
+    """Share of truth words (2+ letters; with umlaut_only, only words containing ä/ö/ü/ß) that
+    appear verbatim in the prediction. Order and formatting don't matter, so readers without
+    Markdown/LaTeX (Apple Vision) are comparable here."""
     pred, truth = unicodedata.normalize("NFC", pred), unicodedata.normalize("NFC", truth)
-    words = [w for w in re.findall(r"\w+", truth) if GERMAN_RE.search(w)]
+    words = [w for w in re.findall(r"\w\w+", truth) if not umlaut_only or GERMAN_RE.search(w)]
     if not words:
         return None
     pred_words = set(re.findall(r"\w+", pred))
@@ -80,7 +82,8 @@ def score(pred_md: str, truth_md: str) -> dict:
         "cer_text": cer(pp, tp),
         "cer_math": cer(pm, tm),
         "cer_code": cer(pc, tc),
-        "umlaut_words": german_word_recall(pp, tp),
+        "words": word_recall(pred_md, tp),
+        "umlaut_words": word_recall(pp, tp, umlaut_only=True),
     }
 
 
@@ -95,8 +98,9 @@ def fmt(x, pct=True):
     return f"{100 * x:.1f}%" if pct else f"{x:.1f}"
 
 
-COLS = ["cer_all", "cer_text", "cer_math", "cer_code", "umlaut_words", "seconds", "peak_memory_gb",
-        "mean_token_prob"]
+# self_conf: the model's own confidence (VLMs: mean token probability, Apple Vision: mean line confidence)
+COLS = ["cer_all", "cer_text", "cer_math", "cer_code", "words", "umlaut_words", "seconds", "peak_memory_gb",
+        "self_conf"]
 
 
 def main() -> None:
@@ -121,6 +125,7 @@ def main() -> None:
                 continue
             meta = run / f"{page}.json"
             row = score(pred.read_text(), truth) | (json.loads(meta.read_text()) if meta.exists() else {})
+            row["self_conf"] = row.get("mean_token_prob", row.get("mean_line_conf"))
             rows.append(row)
             if args.verbose:
                 print(f"| {run.name}/{page} | 1 | " + " | ".join(
@@ -134,14 +139,16 @@ def main() -> None:
 def selftest() -> None:
     truth = "# Folgen\nEine Folge heißt **konvergent**, wenn $|a_n - a| < \\epsilon$ gilt.\n"
     assert score(truth, truth) == {"cer_all": 0.0, "cer_text": 0.0, "cer_math": 0.0,
-                                   "cer_code": None, "umlaut_words": 1.0}
+                                   "cer_code": None, "words": 1.0, "umlaut_words": 1.0}
     # spacing-only LaTeX differences don't count; a lost umlaut does
     s = score("# Folgen\nEine Folge heisst konvergent, wenn $\\left| a_n - a \\right| < \\epsilon$ gilt.", truth)
     assert s["cer_math"] == 0.0 and s["umlaut_words"] == 0.0 and 0 < s["cer_text"] < 0.05, s
     assert norm_math(r"\varepsilon \geq 0, \leq") == norm_math(r"\epsilon\ge 0,\le")
     assert norm_math(r"\geqslant") != norm_math(r"\ge slant")  # no partial-command rewrites
     # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
-    assert german_word_recall(unicodedata.normalize("NFD", "Häufungspunkt"), "Häufungspunkt") == 1.0
+    assert word_recall(unicodedata.normalize("NFD", "Häufungspunkt"), "Häufungspunkt") == 1.0
+    # format-free: plain-text math and line breaks still find the prose words
+    assert score("Ist f : [a, b] → R\nstetig", "Ist $f: [a,b] \\to \\mathbb{R}$ stetig")["words"] == 1.0
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
     print("selftest ok")
 

@@ -40,6 +40,7 @@ MODELS = {
     "glm-ocr": ("mlx-community/GLM-OCR-4bit", "Text Recognition:"),
     "qwen3-vl-4b": ("mlx-community/Qwen3-VL-4B-Instruct-4bit", PROMPT_GENERIC),
     "qwen3-vl-8b": ("mlx-community/Qwen3-VL-8B-Instruct-4bit", PROMPT_GENERIC),
+    "apple-vision": (None, None),  # macOS text recognizer, reader C for text; not an MLX model
 }
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
@@ -88,6 +89,18 @@ def upright_turns(im) -> int:
         votes[round(math.degrees(math.atan2(tr.y - tl.y, tr.x - tl.x)) / 90) % 4] += len(
             o.topCandidates_(1)[0].string())
     return votes.index(max(votes))
+
+
+def read_apple_vision(scan: Path) -> tuple[str, dict]:
+    """Plain text lines, top to bottom (input is already upright). No Markdown, no LaTeX:
+    Vision can't read math, so cer_math is meaningless for it; cer_text and umlaut_words count."""
+    from PIL import Image
+
+    lines = sorted(vision_lines(Image.open(scan)), key=lambda o: (-o.topLeft().y, o.topLeft().x))
+    conf = [o.topCandidates_(1)[0].confidence() for o in lines]
+    text = "\n".join(o.topCandidates_(1)[0].string() for o in lines)
+    return text, {"lines": len(lines), "mean_line_conf": sum(conf) / len(conf) if conf else None,
+                  "min_line_conf": min(conf, default=None)}
 
 
 def upright(im):
@@ -228,6 +241,16 @@ def main() -> None:
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
     if not todo:
         sys.exit(f"nothing to do ({len(scans)} scans, all done for {args.model})")
+
+    if args.model == "apple-vision":
+        for scan in todo:
+            t0 = time.perf_counter()
+            out, meta = read_apple_vision(scan)
+            meta = {"model": args.model, "seconds": round(time.perf_counter() - t0, 2), **meta}
+            (out_dir / f"{scan.stem}.md").write_text(out + "\n")
+            (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
+            print(f"{scan.name}: {meta['seconds']}s, {meta['lines']} lines")
+        return
 
     import mlx.core as mx
     from mlx_vlm import load, stream_generate

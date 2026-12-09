@@ -49,6 +49,9 @@ pilot/
    uv run pilot/run.py qwen3-vl-4b
    ```
    ```bash
+   uv run pilot/run.py apple-vision
+   ```
+   ```bash
    uv run pilot/run.py qwen3-vl-8b
    ```
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
@@ -68,8 +71,9 @@ pilot/
 | `cer_text` | Same, prose only (math, code, Markdown syntax removed). |
 | `cer_math` | Same, on the concatenated LaTeX. Spacing commands are ignored, and equivalent spellings (`\ge`/`\geq`, `\epsilon`/`\varepsilon`, …) count as equal. |
 | `cer_code` | Same, on fenced code. **100% if the model didn't mark code as code**, which matters because we need to know a block is code. |
+| `words` | Share of the truth's prose words found exactly in the output, ignoring order and formatting. The fair column for readers without Markdown/LaTeX (Apple Vision): their plain-text formulas inflate `cer_text`, and their `cer_math`/`cer_code` are meaningless. |
 | `umlaut_words` | Share of truth words with ä/ö/ü/ß that appear exactly in the output. This is the German-specific check. |
-| `mean_token_prob` | Model's own average confidence. The pilot question: does a low value predict a high CER on *your* pages? If yes, it's a usable confidence signal. |
+| `self_conf` | Model's own average confidence (VLMs: token probability; Apple Vision: line confidence). The pilot question: does a low value predict a high CER on *your* pages? If yes, it's a usable confidence signal. |
 | `seconds`, `peak_memory_gb` | Per page. Multiply by your page count for the runtime estimate. |
 
 Ground-truth files are page-level, so these scores compare **whole-page** transcription. Reading order
@@ -99,6 +103,12 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - `0002-master` variants: 400, 300 and 200 dpi, color or gray, all score within 2 points of each other
   on this clean printed page. Expected, since print is easy. Only real pencil and handwriting will show
   a difference.
+
+**Apple Vision** (all 10 inputs, plain text):
+- `words` 100% (PaddleOCR-VL: 96%), `umlaut_words` 100%, 0.1–0.2 s per page: on print it reads prose perfectly.
+- It dropped one short line (`0.` at the end of page 2), wrote `ξ` as `§`, and `q_0` as `go`. Math is out of scope for it.
+- `self_conf` was 1.0 on every line, so its confidence says nothing here. Whether it varies on
+  handwriting is a pilot question.
 
 ## Not covered yet (next pilot steps)
 
