@@ -5,6 +5,7 @@ requires-python = ">=3.13"
 dependencies = [
     "mlx-vlm>=0.8.4",
     "pillow>=13.0.0",
+    "pyobjc-framework-vision>=13.1",
     "pypdfium2>=5.15.2",
     "rapidfuzz>=3.14.7",
 ]

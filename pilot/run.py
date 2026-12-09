@@ -2,11 +2,12 @@
 
     uv run pilot/run.py MODEL [--pages GLOB] [--force]
 
-Inputs (pilot/scans/): images, and PDFs. Each PDF page is rendered as seen in a viewer (all
-images on it, rotation applied) at the resolution of its sharpest image, to
-pilot/cache/<pdf>-p001.png. Images in pilot/masters/ (400 dpi, color) become dpi/color
-variants pilot/cache/<name>@300-gray.png etc. for the scan-settings experiment. Cached files
-are reused until their source changes.
+Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
+direction (Apple Vision) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
+its embedded images at their own resolution, each turned upright, stacked in reading order.
+Images in pilot/masters/ (400 dpi, color) become dpi/color variants
+pilot/cache/<name>@300-gray.png etc. for the scan-settings experiment. Cached files are
+reused until their source changes.
 
 Writes pilot/runs/<MODEL>/<page>.md (transcription) and <page>.json (time, tokens,
 peak memory, token-probability stats). Pages that already have output are skipped.
@@ -59,9 +60,59 @@ def image_dpi(img) -> float:
     return max(w / math.hypot(a, b), h / math.hypot(c, d)) * 72
 
 
+def vision_lines(im) -> list:
+    """Apple Vision text lines (accurate mode, German first) as observations."""
+    import io
+
+    import Vision
+    from Foundation import NSData
+
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, "PNG")
+    req = Vision.VNRecognizeTextRequest.alloc().init()
+    req.setRecognitionLanguages_(["de-DE", "en-US"])
+    Vision.VNImageRequestHandler.alloc().initWithData_options_(
+        NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())), None
+    ).performRequests_error_([req], None)
+    return list(req.results() or [])
+
+
+def upright_turns(im) -> int:
+    """Counter-clockwise quarter turns the content is rotated by (0-3), from the text direction
+    Apple Vision reports. Its accurate mode reads text in any orientation and gives each line's
+    corners, so the top-left -> top-right vector is the baseline direction. Votes are weighted
+    by line length; no text at all (pure figure) -> 0."""
+    votes = [0] * 4
+    for o in vision_lines(im):
+        tl, tr = o.topLeft(), o.topRight()  # normalized, y up
+        votes[round(math.degrees(math.atan2(tr.y - tl.y, tr.x - tl.x)) / 90) % 4] += len(
+            o.topCandidates_(1)[0].string())
+    return votes.index(max(votes))
+
+
+def upright(im):
+    turns = upright_turns(im)
+    return (im.rotate(-90 * turns, expand=True) if turns else im), turns
+
+
+def stack(pieces):
+    """Pieces top to bottom on a white page, in reading order."""
+    from PIL import Image
+
+    gap = 60
+    page = Image.new("RGB", (max(p.width for p in pieces),
+                             sum(p.height for p in pieces) + gap * (len(pieces) - 1)), "white")
+    y = 0
+    for p in pieces:
+        page.paste(p.convert("RGB"), (0, y))
+        y += p.height + gap
+    return page
+
+
 def pdf_pages(pdf: Path) -> list[Path]:
-    """Render every page as a viewer shows it. A page may hold several (rotated) images, so
-    extracting the raw images would get placement and orientation wrong."""
+    """One upright image per PDF page. Each embedded image is taken out at its own resolution
+    (no resampling), turned upright by its content and, if a page holds several, stacked in
+    reading order. Pages without images (vector PDFs) are rendered at 300 dpi."""
     import pypdfium2 as pdfium
     import pypdfium2.raw as pdfium_c
 
@@ -71,13 +122,36 @@ def pdf_pages(pdf: Path) -> list[Path]:
         if fresh(out, pdf):
             continue
         imgs = list(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]))
-        dpi = max((image_dpi(i) for i in imgs), default=300)
-        # ponytail: renders at the sharpest image's dpi; a page mixing 600 and 200 dpi scans
-        # upsamples the 200 one, harmless but bigger files
+        # reading order: top edge first (PDF y points up), then left edge
+        imgs.sort(key=lambda o: (-round(o.get_bounds()[3] / 20), o.get_bounds()[0]))
+        # ponytail: anything drawn outside the images (vector text, stamps) is dropped when a
+        # page has images; scanned PDFs have none. Render + crop if that ever matters.
+        pieces = [(upright(i.get_bitmap().to_pil()), image_dpi(i)) for i in imgs] or [
+            (upright(page.render(scale=300 / 72).to_pil()), 300)]
+        dpi = round(max(d for _, d in pieces))
         out.parent.mkdir(exist_ok=True)
-        page.render(scale=round(dpi) / 72).to_pil().save(out, dpi=(round(dpi),) * 2)
-        print(f"rendered {out.name} at {round(dpi)} dpi ({len(imgs)} image(s))")
+        stack([im for (im, _), _ in pieces]).save(out, dpi=(dpi, dpi))
+        print(f"{out.name}: {len(imgs)} image(s), {dpi} dpi, quarter turns "
+              f"{[t for (_, t), _ in pieces]}")
     return outs
+
+
+def upright_image(src: Path) -> Path:
+    """Upright copy of a scan in the cache (a hard link if it already is upright)."""
+    from PIL import Image
+
+    out = CACHE / f"{src.stem}.png"
+    if not fresh(out, src):
+        out.parent.mkdir(exist_ok=True)
+        out.unlink(missing_ok=True)
+        im = Image.open(src)
+        fixed, turns = upright(im)
+        if turns == 0 and src.suffix.lower() == ".png":
+            out.hardlink_to(src)
+        else:
+            fixed.save(out, dpi=im.info.get("dpi", (300, 300)))
+            print(f"{out.name}: quarter turns {turns}")
+    return out
 
 
 def variants(master: Path) -> list[Path]:
@@ -108,10 +182,10 @@ def inputs(pattern: str) -> list[Path]:
         if p.suffix.lower() == ".pdf":
             pages += pdf_pages(p)
         elif p.suffix.lower() in IMAGE_EXT:
-            pages.append(p)
+            pages.append(upright_image(p))
     for p in sorted((PILOT / "masters").glob(pattern)):
         if p.suffix.lower() in IMAGE_EXT:
-            pages += variants(p)
+            pages += variants(upright_image(p))
     return pages
 
 
@@ -137,11 +211,16 @@ def chosen_logprob(token, logprobs) -> float | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", choices=MODELS)
+    ap.add_argument("model", nargs="?", choices=MODELS)
+    ap.add_argument("--selftest", action="store_true", help="check orientation detection")
     ap.add_argument("--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'")
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
     ap.add_argument("--max-tokens", type=int, default=6000)
     args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+    if not args.model:
+        ap.error("model is required")
 
     scans = inputs(args.pages)
     out_dir = PILOT / "runs" / args.model
@@ -183,6 +262,15 @@ def main() -> None:
         (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
         print(f"{scan.name}: {secs:.1f}s, {meta['generated_tokens']} tok, "
               f"{meta['peak_memory_gb']} GB, mean p={meta.get('mean_token_prob', float('nan')):.3f}")
+
+
+def selftest() -> None:
+    from PIL import Image
+
+    im = Image.open(PILOT / "scans" / "0000-synthetic.png")
+    for turns in range(4):
+        assert upright_turns(im.rotate(90 * turns, expand=True)) == turns, turns
+    print("selftest ok")
 
 
 if __name__ == "__main__":

@@ -6,11 +6,11 @@ memory, before building the real pipeline. Plan and decisions: [todo.md](todo.md
 ## Layout
 
 ```
-pyproject.toml            # uv project: mlx-vlm, pillow, rapidfuzz, pypdfium2
+pyproject.toml            # uv project: mlx-vlm, pillow, rapidfuzz, pypdfium2, pyobjc-framework-vision
 pilot/
   scans/<page>.png        # your pilot scans: png/jpg/tif, or multi-page PDFs
   masters/<page>.png      # optional: 400 dpi color scans for the dpi/color experiment
-  cache/                  # derived inputs (PDF pages, master variants), rebuilt when the source changes
+  cache/                  # upright inputs (scans, PDF pages, master variants), rebuilt when the source changes
   truth/<page>.md         # ground truth for the same page name (Markdown, see below)
   runs/<model>/<page>.md  # model output   (written by run.py)
   runs/<model>/<page>.json  # seconds, tokens, peak memory, token-probability stats
@@ -18,7 +18,8 @@ pilot/
   eval.py                 # score all runs against truth
   synthetic/build.sh      # rebuilds the synthetic test inputs below from their .typ sources
     0000-synthetic.typ    #   printed page            -> scans/0000-synthetic.png (200 dpi)
-    0001-*.typ            #   2-page PDF; page 2 holds two scans, one stored sideways -> scans/0001-multipage.pdf
+    0001-*.typ            #   3-page PDF -> scans/0001-multipage.pdf: p1 one upright scan; p2 two scans,
+                          #   both sideways in opposite directions; p3 a landscape sheet with a diagram, sideways
     (0000 again)          #   at 400 dpi             -> masters/0002-master.png
 ```
 
@@ -27,11 +28,12 @@ pilot/
 1. **Scan ~30 pages** into `pilot/scans/` (300 dpi, PNG), named so they sort: `0001-analysis-neat.png`,
    `0002-info2-code.png`, … Cover neat and messy handwriting, pencil, dense formulas, a function graph, an
    automaton, a table, and handwritten plus printed code.
-   **PDFs** can go into `scans/` as they are. `run.py` renders each page the way a PDF viewer shows it
-   (every image on the page, rotation applied) at the resolution of its sharpest image, and caches it as
-   `cache/<pdf>-p001.png`. Truth files use the same name (`truth/<pdf>-p001.md`). It doesn't extract the
-   raw images, because a page can hold several images or one stored sideways and rotated back by the PDF;
-   raw extraction would then return separate or sideways pieces.
+   **PDFs** can go into `scans/` as they are, and **sideways pages** are fine. `run.py` turns
+   every input upright and caches it in `cache/`. The direction comes from Apple Vision, which reads text in
+   any orientation and reports each line's direction. A pure drawing without text is left as it is.
+   A PDF page becomes `cache/<pdf>-p001.png`: every embedded image is taken out at its own resolution (no
+   resampling), turned upright, and stacked top to bottom in reading order. The page's truth file has the
+   same name (`truth/<pdf>-p001.md`). Re-runs reuse the cache unless the source file changed.
    **dpi/color experiment**: put ~3 messy pages scanned at **400 dpi in color** into `masters/`. `run.py`
    derives `<page>@{400,300,200}-{color,gray}.png` and runs them all. `eval.py` scores every variant
    against the master's single `truth/<page>.md`, so `eval.py -v` shows directly what lower dpi or gray costs.
@@ -89,8 +91,11 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - Display formulas emitted as inline `\(…\)`, and `für alle` moved out of the formula.
 
 **PDF and variants** (same model):
-- `0001-multipage`: page 1 gives the same result as the PNG above. Page 2 (two images, one stored sideways)
-  comes out upright and complete, with 0% cer_text. Its 5.6% cer_math is only notation like `x^{2}` vs `x^2`.
+- `0001-multipage`: all three pages, and all four images on them, come out upright and complete.
+  - p1 scores the same as the PNG above.
+  - p2 has 0.9% cer_text, but the model wrote `Ü` as `\ddot{U}` in one place: a real model error.
+  - p3 has 1.6% cer_text. Its 52% cer_all is the missing diagram: the specialist model ignores drawings,
+    and the truth file has a `[FIGURE: …]` description there.
 - `0002-master` variants: 400, 300 and 200 dpi, color or gray, all score within 2 points of each other
   on this clean printed page. Expected, since print is easy. Only real pencil and handwriting will show
   a difference.
