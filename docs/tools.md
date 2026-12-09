@@ -1,6 +1,6 @@
 # Tool research (as of Dec 2026)
 
-Hardware constraint: **Apple Silicon Mac, at least 16 GB unified memory.** On such a machine:
+Hardware: an **Apple Silicon Mac, at least 16 GB unified memory (24 GB recommended)**. Everything must run with 16 GB:
 - Use **MLX** (`mlx-vlm`) or llama.cpp/Ollama. vLLM/CUDA-only tooling (e.g. the
   official olmOCR runner) does not apply directly.
 - Models up to ~8B at 4-bit fit. DeepSeek-OCR bf16 (~39 GB peak reported) does **not** fit.

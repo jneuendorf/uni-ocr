@@ -22,7 +22,8 @@ Mac. Anything the OCR isn't confident about goes in as an image **and** into a r
    with bounding boxes + content* (text / formula-as-LaTeX / table / figure / code), run locally via
    **MLX** (`mlx-vlm`). Shortlist: **PaddleOCR-VL 1.6** and **GLM-OCR** (≈0.9B, top of OmniDocBench,
    both run under MLX), with **Qwen3-VL-8B (4-bit)** as the bigger fallback for messy handwriting.
-   You have 16 GB RAM, so stick to models with ≤~8B parameters at 4-bit. Since the notes are
+   The pipeline needs at least 16 GB of memory (24 GB recommended), so models up to
+   ~8B at 4-bit run comfortably, also side by side. Since the notes are
    **mostly German**, favor the explicitly multilingual ones (PaddleOCR-VL, Qwen3-VL). GLM-OCR is
    Chinese/English-first, so the pilot has to prove it on German handwriting.
 3. **Glue we write ourselves (small Python, `uv`)**: per page, run the parser, then score each
@@ -49,4 +50,4 @@ Mac. Anything the OCR isn't confident about goes in as an image **and** into a r
    public benchmarks (they're all measured on printed documents).
 
 Rough throughput: 0.9B models do ~10–60 s/page on a recent Apple Silicon Mac, and an 8B model with a second-opinion pass takes
-minutes per page. 5,000 pages therefore take anywhere from a few days to ~2 weeks, which fits the "weeks are fine" budget.
+minutes per page. Your ≤ 3,000 pages (4 binders) therefore take from under a day to ~10 days, which fits the "weeks are fine" budget.

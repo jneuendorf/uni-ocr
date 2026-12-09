@@ -23,7 +23,8 @@ Since nothing is scanned yet, pick the format that's best for OCR and archiving:
 | Bound notebooks | Phone scan (iOS document mode) is acceptable | Page-level JPEG at max quality. |
 | Naming | `NNNN.png` in scan order | Page order = filename order. |
 
-The raw masters are **the archive**, so keep them on an external disk or cold storage. The "uses a lot less
+The raw masters are **the archive**. Each course says where its masters live (`masters = "/Volumes/…"` in
+`course.toml`), since semesters/courses are stored in different places; the pipeline only reads them. The "uses a lot less
 space" goal is met by the derived output: a typical page goes from ~5–20 MB (PNG) to ~5–20 KB of Typst + a few
 small figure files, and ~100 KB in the compiled PDF.
 
@@ -35,8 +36,8 @@ uni-ocr/
   pipeline/                  # our glue code (Python, uv)
   courses/
     2014ws-analysis-1/
-      course.toml            # title, semester, language, lecturer, model overrides
-      raw/0001.png …         # scanner output (can be a symlink to the archive disk)
+      course.toml            # title, semester, language, lecturer, masters path, model overrides
+                             # (raw scans are read from `masters`, wherever that course is stored)
       work/0001/             # per-page intermediate state, safe to delete & regenerate
         page.png             # preprocessed
         blocks.json          # parser output: [{id, kind, bbox, content, score, …}]
@@ -316,8 +317,8 @@ only re-processed when they're stale ([staleness rules](review.md#staleness-rule
 ## Using the hardware well (pipelining)
 
 Apple Silicon has three engines that work in parallel: **GPU** (the MLX models), **Neural Engine** (Apple Vision)
-and **CPU** (PDF extraction, OpenCV, Typst, potrace, SQLite). Measured on the pilot (PaddleOCR-VL,
-6 pages, 2026-12-09):
+and **CPU** (PDF extraction, OpenCV, Typst, potrace, SQLite). Measured on a 16 GB
+Mac (PaddleOCR-VL, 6 pages, 2026-12-09). Every Apple Silicon Mac has one GPU, so expect the same elsewhere:
 
 | Setup | Result |
 |-------|--------|
@@ -348,10 +349,10 @@ just take turns. What pays off:
 
 ## Throughput estimate (24 GB Apple Silicon Mac)
 
-| Setup | Per page | 5,000 pages |
+| Setup | Per page | 3,000 pages (≈ 4 binders, upper bound) |
 |-------|----------|-------------|
-| 0.9B parser only | ~10–60 s | 1–4 days |
-| + second opinion on borderline blocks | ~1–2 min | 4–7 days |
-| 8B parser + second opinion | ~3–5 min | 2–3 weeks |
+| 0.9B parser only | ~10–60 s | 8 h – 2 days |
+| + second opinion on borderline blocks | ~1–2 min | 2–4 days |
+| 8B parser + second opinion | ~3–5 min | 6–10 days |
 
 These are guesses, so measure them in the pilot.

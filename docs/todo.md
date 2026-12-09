@@ -2,18 +2,18 @@
 
 ## Open decisions (yours)
 
-- [ ] **Scanner**: buy/borrow a sheet-fed duplex scanner vs. phone scanning? (Depends on how many
-      pages are loose sheets vs. bound notebooks.)
-- [ ] **How many pages / courses** roughly? This sets whether we can afford the 8B model + second opinion
-      everywhere.
+- [x] **Scanner**: a **sheet-fed duplex scanner** (the notes are in ring binders, so pages come out anyway;
+      punch holes are fine). Phone only for anything bound.
+- [x] **How many pages**: at most **4 DIN A4 ring binders**, less after sorting out → roughly 1,000–3,000
+      pages. Small enough for the 8B model + second opinion everywhere (~3–5 min/page → about 2–10 days).
 - [x] **Language**: mostly **German** (with English CS terms/code). Pilot must include German-heavy
       pages, and check umlauts/ß explicitly in the eval (see [tools.md](tools.md#german)).
-- [ ] **Printed handouts**: just keep them as searchable PDF (OCRmyPDF), or also convert to Typst?
-      Recommendation: PDF only.
-- [ ] **Where raw masters live** (external disk, NAS, cloud cold storage).
-- [ ] Is HTML output needed now, or is PDF enough? (Typst HTML export is still experimental.)
-- [ ] Review policy: review everything eventually, or only `needs_review` + spot-checks?
-      (Decides how much auto-accept you're willing to trust, see [review.md](review.md).)
+- [x] **Printed handouts**: searchable PDF only (OCRmyPDF, `mode = "pdf"`), no Typst.
+- [x] **Where raw masters live**: **configurable per course** (each semester/course lives in its own place):
+      `masters = "/Volumes/…"` in `course.toml`. `just doctor` checks the path is reachable before a run.
+- [x] **HTML output**: PDF now, HTML later from the same `.typ` files once Typst's export is stable.
+- [x] **Review policy**: `needs_review` blocks + ~5% random spot checks of auto-accepted ones; the
+      spot-check error rate decides how much auto-accept to trust ([review.md](review.md)).
 
 ## Phase 1: pilot (decides the tech stack)
 
@@ -39,7 +39,8 @@
 
 ## Phase 2: minimal pipeline (one course end-to-end)
 
-- [ ] Folder layout + `course.toml` (see [pipeline.md](pipeline.md#folder-layout)).
+- [ ] Folder layout + `course.toml` with `masters` path (see [pipeline.md](pipeline.md#folder-layout)); `doctor` checks
+      each course's masters path is mounted.
 - [ ] SQLite state store (blocks, states, decisions, jobs, stop log).
 - [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.

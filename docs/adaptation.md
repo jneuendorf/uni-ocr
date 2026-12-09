@@ -22,7 +22,7 @@ fine-tuning. It decides **which** model we fine-tune. We use several models with
 | **B: reader** | general VLM, e.g. Qwen3-VL-4B (4-bit) | second reading of each block, with course prompt, glossary, few-shot, LoRA | **Yes.** Everything in this doc targets B. |
 | **C: cheap checker** (per kind) | Apple Vision (text, German), TexTeller (formulas) | third opinion, nearly free | No |
 
-A (~1 GB) and B (~3 GB at 4-bit) fit in 16 GB **together**, so both stay loaded and run one
+A (~1 GB) and B (~3 GB at 4-bit, ~6 GB for 8B) fit in 16 GB **together**, easily in the recommended 24 GB, so both stay loaded and run one
 after the other per block. On one GPU, real parallelism doesn't help anyway.
 
 ### Combining readings → proposal + confidence
