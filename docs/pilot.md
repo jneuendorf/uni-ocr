@@ -3,6 +3,9 @@
 Goal: pick the models (reader A/B), see what your handwriting does to them, and measure speed and
 memory, before building the real pipeline. Plan and decisions: [todo.md](todo.md) Phase 1.
 
+Shortcuts: `just` lists the recipes (`format`, `check` = ruff + ty, `typecheck`, `test`, `run <model>`,
+`eval`, `synthetic`).
+
 ## Layout
 
 ```
