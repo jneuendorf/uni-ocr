@@ -87,7 +87,8 @@ def upright_turns(im) -> int:
     for o in vision_lines(im):
         tl, tr = o.topLeft(), o.topRight()  # normalized, y up
         votes[round(math.degrees(math.atan2(tr.y - tl.y, tr.x - tl.x)) / 90) % 4] += len(
-            o.topCandidates_(1)[0].string())
+            o.topCandidates_(1)[0].string()
+        )
     return votes.index(max(votes))
 
 
@@ -99,8 +100,11 @@ def read_apple_vision(scan: Path) -> tuple[str, dict]:
     lines = sorted(vision_lines(Image.open(scan)), key=lambda o: (-o.topLeft().y, o.topLeft().x))
     conf = [o.topCandidates_(1)[0].confidence() for o in lines]
     text = "\n".join(o.topCandidates_(1)[0].string() for o in lines)
-    return text, {"lines": len(lines), "mean_line_conf": sum(conf) / len(conf) if conf else None,
-                  "min_line_conf": min(conf, default=None)}
+    return text, {
+        "lines": len(lines),
+        "mean_line_conf": sum(conf) / len(conf) if conf else None,
+        "min_line_conf": min(conf, default=None),
+    }
 
 
 def upright(im):
@@ -113,8 +117,11 @@ def stack(pieces):
     from PIL import Image
 
     gap = 60
-    page = Image.new("RGB", (max(p.width for p in pieces),
-                             sum(p.height for p in pieces) + gap * (len(pieces) - 1)), "white")
+    page = Image.new(
+        "RGB",
+        (max(p.width for p in pieces), sum(p.height for p in pieces) + gap * (len(pieces) - 1)),
+        "white",
+    )
     y = 0
     for p in pieces:
         page.paste(p.convert("RGB"), (0, y))
@@ -140,12 +147,15 @@ def pdf_pages(pdf: Path) -> list[Path]:
         # ponytail: anything drawn outside the images (vector text, stamps) is dropped when a
         # page has images; scanned PDFs have none. Render + crop if that ever matters.
         pieces = [(upright(i.get_bitmap().to_pil()), image_dpi(i)) for i in imgs] or [
-            (upright(page.render(scale=300 / 72).to_pil()), 300)]
+            (upright(page.render(scale=300 / 72).to_pil()), 300)
+        ]
         dpi = round(max(d for _, d in pieces))
         out.parent.mkdir(exist_ok=True)
         stack([im for (im, _), _ in pieces]).save(out, dpi=(dpi, dpi))
-        print(f"{out.name}: {len(imgs)} image(s), {dpi} dpi, quarter turns "
-              f"{[t for (_, t), _ in pieces]}")
+        print(
+            f"{out.name}: {len(imgs)} image(s), {dpi} dpi, quarter turns "
+            f"{[t for (_, t), _ in pieces]}"
+        )
     return outs
 
 
@@ -182,8 +192,10 @@ def variants(master: Path) -> list[Path]:
             src_dpi = round(im.info.get("dpi", (400,))[0])
             im = im.convert(mode)
             if dpi != src_dpi:  # area-averaging approximates a scanner sampling at lower dpi
-                im = im.resize((round(im.width * dpi / src_dpi), round(im.height * dpi / src_dpi)),
-                               Image.Resampling.BOX)
+                im = im.resize(
+                    (round(im.width * dpi / src_dpi), round(im.height * dpi / src_dpi)),
+                    Image.Resampling.BOX,
+                )
             out.parent.mkdir(exist_ok=True)
             im.save(out, dpi=(dpi, dpi))
     return outs
@@ -226,7 +238,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("model", nargs="?", choices=MODELS)
     ap.add_argument("--selftest", action="store_true", help="check orientation detection")
-    ap.add_argument("--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'")
+    ap.add_argument(
+        "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
+    )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
     ap.add_argument("--max-tokens", type=int, default=6000)
     args = ap.parse_args()
@@ -264,8 +278,14 @@ def main() -> None:
         mx.reset_peak_memory()
         t0 = time.perf_counter()
         text, lps, last = [], [], None
-        for r in stream_generate(model, processor, chat_prompt, image=str(scan),
-                                 max_tokens=args.max_tokens, temperature=0.0):
+        for r in stream_generate(
+            model,
+            processor,
+            chat_prompt,
+            image=str(scan),
+            max_tokens=args.max_tokens,
+            temperature=0.0,
+        ):
             text.append(r.text)
             lp = chosen_logprob(r.token, r.logprobs)
             if lp is not None:
@@ -274,7 +294,10 @@ def main() -> None:
         secs = time.perf_counter() - t0
         out = "".join(text).strip()
         meta = {
-            "model": args.model, "repo": repo, "prompt": prompt, "seconds": round(secs, 2),
+            "model": args.model,
+            "repo": repo,
+            "prompt": prompt,
+            "seconds": round(secs, 2),
             "prompt_tokens": last.prompt_tokens if last else 0,
             "generated_tokens": last.generation_tokens if last else 0,
             "hit_max_tokens": bool(last and last.generation_tokens >= args.max_tokens),
@@ -283,8 +306,10 @@ def main() -> None:
         }
         (out_dir / f"{scan.stem}.md").write_text(out + "\n")
         (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
-        print(f"{scan.name}: {secs:.1f}s, {meta['generated_tokens']} tok, "
-              f"{meta['peak_memory_gb']} GB, mean p={meta.get('mean_token_prob', float('nan')):.3f}")
+        print(
+            f"{scan.name}: {secs:.1f}s, {meta['generated_tokens']} tok, "
+            f"{meta['peak_memory_gb']} GB, mean p={meta.get('mean_token_prob', float('nan')):.3f}"
+        )
 
 
 def selftest() -> None:
