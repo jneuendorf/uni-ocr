@@ -62,10 +62,24 @@ def image_dpi(img) -> float:
     return max(w / math.hypot(a, b), h / math.hypot(c, d)) * 72
 
 
-def vision_lines(im) -> list[Any]:
-    """Apple Vision text lines (accurate mode, German first) as observations."""
+VISION_TIMEOUT_S = 60  # a page takes ~0.15 s; the first request per machine can take ~45 s
+
+
+class VisionStuck(RuntimeError):
+    """Apple Vision didn't answer in time. Seen once: it waited forever on a Neural Engine reply."""
+
+
+def vision_lines(im, timeout: float = VISION_TIMEOUT_S) -> list[Any]:
+    """Apple Vision text lines (accurate mode, German first) as observations.
+
+    The request runs on a daemon thread so a Neural Engine hang can't block the run: after
+    `timeout` seconds the request is cancelled and VisionStuck raised. A stuck thread is left
+    behind (it can't be killed) but doesn't keep the process from exiting."""
     import importlib
     import io
+    import threading
+
+    import objc
 
     # pyobjc generates these modules at runtime, so type checkers can't see their members: use Any
     vision: Any = importlib.import_module("Vision")
@@ -75,9 +89,20 @@ def vision_lines(im) -> list[Any]:
     im.convert("RGB").save(buf, "PNG")
     req = vision.VNRecognizeTextRequest.alloc().init()
     req.setRecognitionLanguages_(["de-DE", "en-US"])
-    vision.VNImageRequestHandler.alloc().initWithData_options_(
+    handler = vision.VNImageRequestHandler.alloc().initWithData_options_(
         foundation.NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())), None
-    ).performRequests_error_([req], None)
+    )
+    done = threading.Event()
+
+    def perform() -> None:
+        with objc.autorelease_pool():
+            handler.performRequests_error_([req], None)
+        done.set()
+
+    threading.Thread(target=perform, daemon=True).start()
+    if not done.wait(timeout):
+        req.cancel()
+        raise VisionStuck(f"Apple Vision gave no answer within {timeout:.0f} s")
     return list(req.results() or [])
 
 
@@ -257,7 +282,10 @@ def main() -> None:
     if not args.model:
         ap.error("model is required")
 
-    scans = inputs(args.pages)
+    try:
+        scans = inputs(args.pages)
+    except VisionStuck as e:  # cached inputs and finished pages are kept, so a rerun resumes
+        sys.exit(f"{e}. Rerun to continue; if it repeats, restart the Mac (Neural Engine service).")
     out_dir = PILOT / "runs" / args.model
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
@@ -268,7 +296,10 @@ def main() -> None:
     if args.model == VISION:
         for scan in todo:
             t0 = time.perf_counter()
-            out, meta = read_apple_vision(scan)
+            try:
+                out, meta = read_apple_vision(scan)
+            except VisionStuck as e:
+                sys.exit(f"{e} on {scan.name}. Rerun to continue (finished pages are skipped).")
             meta = {"model": args.model, "seconds": round(time.perf_counter() - t0, 2), **meta}
             (out_dir / f"{scan.stem}.md").write_text(out + "\n")
             (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")

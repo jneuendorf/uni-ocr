@@ -45,7 +45,9 @@
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
 - [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
-- [ ] Worker: prep loop (CPU/Neural Engine) ahead of GPU loop, both models kept loaded.
+- [ ] Worker: prep loop (CPU/Neural Engine) ahead of GPU loop, both models kept loaded. Every external call
+      (Vision, models, Typst) has a time limit; a hang becomes a page quarantine + notification, and a
+      repeated Vision hang a halt (it needs a restart), instead of a silent multi-day stall.
 - [ ] Readers A/B/C + voting, as a cascade (B only on A/C disagreement or kinds C can't read). Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
