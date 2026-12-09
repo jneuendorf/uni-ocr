@@ -40,7 +40,8 @@
 - [ ] SQLite state store (blocks, states, decisions, jobs, stop log).
 - [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
-- [ ] Coverage check: ink mask minus block boxes → `orphan` blocks.
+- [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
+- [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
 - [ ] Readers A/B/C + voting. Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.

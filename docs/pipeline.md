@@ -56,12 +56,34 @@ uni-ocr/
 
 ## 1. Preprocess
 
-- Deskew, crop borders, and optionally split double pages (ScanTailor Advanced in batch mode, or
-  `unpaper`/OpenCV if fully scripted).
+- Turn upright (Apple Vision text direction, see below), deskew, crop borders, and optionally split
+  double pages (ScanTailor Advanced in batch mode, or `unpaper`/OpenCV if fully scripted).
 - No binarization for the OCR input. Binarize only later for figure crops.
 - Printed-only material (handouts, exercise sheets): just run **OCRmyPDF** and store the
   searchable PDF. Re-typesetting printed handouts in Typst rarely pays off. Mark such
   courses or folders with `mode = "pdf"` in `course.toml`.
+
+## Cheap helpers: Apple Vision and classical CV
+
+Not everything needs an AI model. These helpers run in milliseconds and cover the jobs around the reading:
+
+| Job | Tool | Why not a VLM |
+|-----|------|---------------|
+| Turn pages upright | Apple Vision: text-line direction | Already in the pilot. Exact and ~0.15 s; VLMs read sideways text badly. |
+| Third reading of text and code blocks (reader C) | Apple Vision | Different technology, so its errors are mostly independent of A's and B's. That is what makes a vote worth something. |
+| Second coverage check | Apple Vision line boxes | A text line not inside any block = the layout step missed it (complements the ink mask in [review.md](review.md)). |
+| Search text for image fallbacks | Apple Vision | See section 6. |
+| Triage: blank / printed / handwritten, text density | Apple Vision + ink ratio | Blank pages skipped; printed pages can take the `mode = "pdf"` route. |
+| Ink mask, ruled-line removal, orphan detection | OpenCV (adaptive threshold, morphology, connected components) | Pixel-exact, so "no area left out" doesn't depend on a model ([review.md](review.md) §1). |
+| Deskew, border crop, double-page split | OpenCV / `unpaper` | Geometry, no reading needed. |
+| Duplicate scans | Perceptual hash (e.g. `imagehash`) | Same page scanned twice → skipped. |
+| Colored ink / highlighter separation | Color thresholds (HSV) | Keeps colors as meaning; can also lift highlighter before reading. |
+| Figure crops → small, crisp files | Binarize + `potrace` | See Figures. |
+
+Not their job: reading formulas, describing figures, or block types and reading order beyond
+"text line here". Classical CV can't read at all. Apple Vision reads text but no math, and in the
+pilot its confidence was always 1.0 (accurate mode), so it isn't a confidence signal. Only its
+**agreement** with A and B is.
 
 ## 2. Parse: layout + content per page
 
@@ -214,6 +236,8 @@ $ forall epsilon > 0 space exists N in NN space forall n >= N: |a_n - a| < epsil
 After each course compiles, upsert its blocks into the FTS5 table in `uni-ocr.sqlite`: `course, page, block,
 kind, text, crop_path`. Formulas are indexed as their LaTeX *and* Typst source. Figure captions
 are indexed too. Querying is plain `sqlite3`, and a tiny CLI `search "Fourier"` prints course/page hits.
+Blocks that are still image fallbacks (`needs_review`, `orphan`) are indexed with Apple Vision's rough text,
+marked `approx`. So a page can be found before anyone has reviewed it.
 
 ## 7. LLM correctness check per chapter
 
