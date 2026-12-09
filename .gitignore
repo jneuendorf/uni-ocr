@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.DS_Store
+*.sqlite*
+# Repo is public: real notes, scans and model outputs stay local
+pilot/scans/*
+!pilot/scans/0000-synthetic.png
+pilot/truth/*
+!pilot/truth/0000-synthetic.md
+pilot/runs/

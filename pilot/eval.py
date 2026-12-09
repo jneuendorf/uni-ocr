@@ -1,0 +1,149 @@
+"""Compare model transcriptions against hand-made ground truth.
+
+    uv run pilot/eval.py            # summary table, one row per model
+    uv run pilot/eval.py -v         # plus one row per page
+    uv run pilot/eval.py --selftest
+
+Ground truth: pilot/truth/<page>.md (Markdown, math as $...$ / $$...$$, code fenced).
+Model output: pilot/runs/<model>/<page>.md (+ .json from run.py).
+Lower CER is better; 0 = perfect.
+"""
+
+import argparse
+import json
+import re
+import unicodedata
+from pathlib import Path
+
+from rapidfuzz.distance import Levenshtein
+
+PILOT = Path(__file__).parent
+
+MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.S)
+CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
+GERMAN_RE = re.compile(r"[äöüÄÖÜß]")
+# LaTeX that changes spacing/sizing but not meaning
+MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|qquad)|\s+")
+
+
+# Spellings that map to one canonical form; applied longest-first.
+# \ge/\geq, \le/\leq, \ne/\neq, \to/\rightarrow, \lbrace/\{ are true aliases (LaTeX's fontmath.ltx:
+# \let\ge=\geq), so they cannot change meaning. \varepsilon/\epsilon, \varphi/\phi and \dfrac/\tfrac are
+# glyph/size variants of the same symbol: ignored when *scoring*; the pipeline keeps the author's variant.
+MATH_SYNONYMS = {r"\varepsilon": r"\epsilon", r"\varphi": r"\phi", r"\geq": r"\ge",
+                 r"\leq": r"\le", r"\neq": r"\ne", r"\rightarrow": r"\to", r"\dfrac": r"\frac",
+                 r"\tfrac": r"\frac", r"\lbrace": r"\{", r"\rbrace": r"\}"}
+
+
+def norm_math(m: str) -> str:
+    for k in sorted(MATH_SYNONYMS, key=len, reverse=True):
+        m = re.sub(re.escape(k) + r"(?![a-zA-Z])", lambda _: MATH_SYNONYMS[k], m)
+    return MATH_NOISE_RE.sub("", m)
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip()
+
+
+def split(md: str) -> tuple[str, str, str]:
+    """-> (prose, math, code); each part normalized for comparison."""
+    md = unicodedata.normalize("NFC", md)
+    code = " ".join(CODE_RE.findall(md))
+    md = CODE_RE.sub(" ", md)
+    math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
+    prose = MATH_RE.sub(" ", md)
+    prose = re.sub(r"\[FIGURE:[^\]]*\]", " ", prose)  # figure stubs aren't text
+    prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
+    return norm(prose), norm_math(math), norm(code)
+
+
+def cer(pred: str, truth: str) -> float | None:
+    if not truth:
+        return None if not pred else 1.0
+    return Levenshtein.distance(pred, truth) / len(truth)
+
+
+def german_word_recall(pred: str, truth: str) -> float | None:
+    """Share of truth words containing ä/ö/ü/ß that appear verbatim in the prediction."""
+    pred, truth = unicodedata.normalize("NFC", pred), unicodedata.normalize("NFC", truth)
+    words = [w for w in re.findall(r"\w+", truth) if GERMAN_RE.search(w)]
+    if not words:
+        return None
+    pred_words = set(re.findall(r"\w+", pred))
+    return sum(w in pred_words for w in words) / len(words)
+
+
+def score(pred_md: str, truth_md: str) -> dict:
+    (pp, pm, pc), (tp, tm, tc) = split(pred_md), split(truth_md)
+    return {
+        "cer_all": cer(norm(pred_md), norm(truth_md)),
+        "cer_text": cer(pp, tp),
+        "cer_math": cer(pm, tm),
+        "cer_code": cer(pc, tc),
+        "umlaut_words": german_word_recall(pp, tp),
+    }
+
+
+def mean(xs):
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def fmt(x, pct=True):
+    if x is None:
+        return "—"
+    return f"{100 * x:.1f}%" if pct else f"{x:.1f}"
+
+
+COLS = ["cer_all", "cer_text", "cer_math", "cer_code", "umlaut_words", "seconds", "peak_memory_gb",
+        "mean_token_prob"]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+
+    truths = {p.stem: p.read_text() for p in sorted((PILOT / "truth").glob("*.md"))}
+    if not truths:
+        raise SystemExit("no ground truth in pilot/truth/")
+    print("| model | pages | " + " | ".join(COLS) + " |")
+    print("|" + "---|" * (len(COLS) + 2))
+    for run in sorted(p for p in (PILOT / "runs").glob("*") if p.is_dir()):
+        rows = []
+        for page, truth in truths.items():
+            pred = run / f"{page}.md"
+            if not pred.exists():
+                continue
+            meta = run / f"{page}.json"
+            row = score(pred.read_text(), truth) | (json.loads(meta.read_text()) if meta.exists() else {})
+            rows.append(row)
+            if args.verbose:
+                print(f"| {run.name}/{page} | 1 | " + " | ".join(
+                    fmt(row.get(c), pct=c not in ("seconds", "peak_memory_gb")) for c in COLS) + " |")
+        if rows:
+            print(f"| **{run.name}** | {len(rows)} | " + " | ".join(
+                fmt(mean(r.get(c) for r in rows), pct=c not in ("seconds", "peak_memory_gb"))
+                for c in COLS) + " |")
+
+
+def selftest() -> None:
+    truth = "# Folgen\nEine Folge heißt **konvergent**, wenn $|a_n - a| < \\epsilon$ gilt.\n"
+    assert score(truth, truth) == {"cer_all": 0.0, "cer_text": 0.0, "cer_math": 0.0,
+                                   "cer_code": None, "umlaut_words": 1.0}
+    # spacing-only LaTeX differences don't count; a lost umlaut does
+    s = score("# Folgen\nEine Folge heisst konvergent, wenn $\\left| a_n - a \\right| < \\epsilon$ gilt.", truth)
+    assert s["cer_math"] == 0.0 and s["umlaut_words"] == 0.0 and 0 < s["cer_text"] < 0.05, s
+    assert norm_math(r"\varepsilon \geq 0, \leq") == norm_math(r"\epsilon\ge 0,\le")
+    assert norm_math(r"\geqslant") != norm_math(r"\ge slant")  # no partial-command rewrites
+    # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
+    assert german_word_recall(unicodedata.normalize("NFD", "Häufungspunkt"), "Häufungspunkt") == 1.0
+    assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    print("selftest ok")
+
+
+if __name__ == "__main__":
+    main()
