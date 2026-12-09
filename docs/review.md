@@ -95,8 +95,10 @@ UI reads/writes. Human versions are also mirrored to `courses/<c>/overrides/<pag
 
 ## 4. Background worker (headless)
 
-- `uv run pipeline worker`: a loop that takes the next job: process page, compile course,
-  re-read stale blocks, train LoRA. One job at a time (one GPU, 16 GB).
+- `uv run pipeline worker`: two loops that take the next job. A **prep** loop (CPU + Neural Engine:
+  extraction, preprocessing, Apple Vision, compile, index) runs ahead of a **GPU** loop (readers A/B,
+  LoRA training). One GPU job at a time, because two at once measured no faster
+  ([pipeline.md](pipeline.md#using-the-hardware-well-pipelining)).
 - Started by a **launchd** user agent (`KeepAlive`, `RunAtLoad`), so it restarts after crashes and reboots.
   Set the Mac to restart after power failure and to never sleep (Energy settings / `pmset`).
 - Approving blocks enqueues a cheap "compile" job, so the PDF updates within seconds.

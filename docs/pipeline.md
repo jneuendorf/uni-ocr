@@ -309,8 +309,42 @@ uv run pipeline check courses/... [--chapter 02]      # LLM correctness check (q
 uv run pipeline resume                                # after a hard stop
 ```
 
+`pipeline worker` runs the prep and GPU loops described in [Using the hardware well](#using-the-hardware-well-pipelining).
 Done pages are skipped via one indexed query on page status + fingerprints. Approved blocks are
 only re-processed when they're stale ([staleness rules](review.md#staleness-rules)). Plus the job queue and stop criteria in [review.md](review.md), that's the entire "orchestration".
+
+## Using the hardware well (pipelining)
+
+Apple Silicon has three engines that work in parallel: **GPU** (the MLX models), **Neural Engine** (Apple Vision)
+and **CPU** (PDF extraction, OpenCV, Typst, potrace, SQLite). Measured on the pilot (PaddleOCR-VL,
+6 pages, 2026-12-09):
+
+| Setup | Result |
+|-------|--------|
+| One model on the GPU | 34 s |
+| **Two model processes on the GPU at the same time** | 66–68 s each, i.e. **zero gain**. One model already saturates the GPU (memory bandwidth). |
+| One model on the GPU + Apple Vision in parallel | GPU job unchanged (34 s); Vision 0.25 s/page instead of 0.14. **The overlap is free.** |
+| `batch_generate` (several crops in one pass) | Fails for PaddleOCR-VL in mlx-vlm 0.8.4, even with identical images. Untested for Qwen3-VL. |
+
+So "model A on page 2 while model B is still on page 1" doesn't pay off: both share one GPU and would
+just take turns. What pays off:
+
+1. **Pipeline across engines, not across models.** Two worker loops on the SQLite job table:
+   - **prep** (CPU + Neural Engine): extract/upright, deskew, ink mask, layout crops, Apple Vision reading
+     (reader C), runs up to ~20 pages ahead.
+   - **gpu**: readers A and B on prepared blocks, both models loaded the whole time (~1 + ~3 GB), so nothing
+     is ever reloaded.
+   - Typst compile, search index and potrace run in the prep loop between pages.
+   The GPU then never waits for preprocessing. No extra framework: a page's `status` column is the queue.
+2. **Cascade instead of always running everything.** A (0.9B) and C (Vision, nearly free) read every
+   block first. B (4B, several times slower) only reads blocks where A and C disagree, plus kinds C
+   can't read (formulas, figures). If A and C agree on most text blocks, that removes most of B's time,
+   which is the biggest single cost. Calibrate it like any other rule: A+C agreement must stay at ≤ ~2% false accepts.
+3. **Batching** same-kind crops in one pass (`batch_generate`): decoding is limited by memory bandwidth,
+   so 4–8 crops cost little more than one. It only works if the model's processor supports it. Test it on
+   reader B in the pilot.
+4. **Prefix caching** for B's long fixed prompt (course context + glossary + few-shot examples): mlx-vlm
+   has it built in (APC), so the prompt is processed once per course and kind, not per block.
 
 ## Throughput estimate (24 GB Apple Silicon Mac)
 

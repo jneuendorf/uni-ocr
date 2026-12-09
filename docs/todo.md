@@ -34,6 +34,9 @@
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial
       stop-criterion thresholds.
 
+- [ ] Test `batch_generate` on reader B (Qwen3-VL); it fails for PaddleOCR-VL in mlx-vlm 0.8.4.
+- [ ] Measure the cascade: how many text blocks A and C agree on, and the false-accept rate among them.
+
 ## Phase 2: minimal pipeline (one course end-to-end)
 
 - [ ] Folder layout + `course.toml` (see [pipeline.md](pipeline.md#folder-layout)).
@@ -42,7 +45,8 @@
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
 - [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
-- [ ] Readers A/B/C + voting. Fingerprints + staleness rules + fast "what's left" query.
+- [ ] Worker: prep loop (CPU/Neural Engine) ahead of GPU loop, both models kept loaded.
+- [ ] Readers A/B/C + voting, as a cascade (B only on A/C disagreement or kinds C can't read). Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
 - [ ] LaTeX→Typst via `tex2typst`, `mitex` fallback.
