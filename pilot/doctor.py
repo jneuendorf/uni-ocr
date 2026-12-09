@@ -1,0 +1,156 @@
+"""Check that all systems are green before a run: hardware, packages, GPU, Apple Vision, models, disk.
+
+    uv run python -m pilot.doctor        # or: just doctor
+
+Exits 1 if anything is FAIL. WARN means a run works but something will bite later (e.g. a model
+still has to be downloaded, or the Mac may sleep during a multi-day run).
+"""
+
+import importlib
+import platform
+import shutil
+import subprocess
+import sys
+
+from pilot import run
+
+# Download sizes from Hugging Face, 2026-12-09.
+# ponytail: hardcoded so the check works offline; refresh when MODELS changes
+MODEL_GB = {
+    "mlx-community/PaddleOCR-VL-1.8-4bit": 0.72,
+    "mlx-community/GLM-OCR-4bit": 1.25,
+    "mlx-community/Qwen3-VL-4B-Instruct-4bit": 3.11,
+    "mlx-community/Qwen3-VL-8B-Instruct-4bit": 5.78,
+}
+MIN_RAM_GB = 16
+MIN_FREE_GB = 2  # outputs, cache, model scratch
+
+failed = False
+
+
+def report(status: str, what: str, detail: str = "") -> None:
+    global failed
+    failed |= status == "FAIL"
+    print(f"{status:4}  {what}" + (f": {detail}" if detail else ""))
+
+
+GPU_CODE = """
+import mlx.core as mx
+x = mx.ones((256, 256))
+mx.eval(x @ x)
+print(mx.default_device())
+"""
+VISION_CODE = """
+from PIL import Image
+from pilot import run
+page = Image.open(run.PILOT / "scans" / "0000-synthetic.png")
+print(" ".join(o.topCandidates_(1)[0].string() for o in run.vision_lines(page)))
+"""
+
+
+def probe(what: str, code: str, timeout: int, hint: str = "") -> str | None:
+    """Run code in a fresh Python; its stdout, or None after reporting FAIL."""
+    print(f"...   {what}" + (f" ({hint})" if hint else ""), flush=True)
+    try:
+        r = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=run.PILOT.parent,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        report("FAIL", what, f"no answer after {timeout} s")
+        return None
+    if r.returncode:
+        report("FAIL", what, (r.stderr.strip().splitlines() or ["exit " + str(r.returncode)])[-1])
+        return None
+    return r.stdout.strip()
+
+
+def sysctl(key: str) -> str:
+    return subprocess.run(
+        ["sysctl", "-n", key], capture_output=True, text=True, check=False
+    ).stdout.strip()
+
+
+def main() -> None:
+    # hardware
+    chip = sysctl("machdep.cpu.brand_string")
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        report("ok", "Apple Silicon", f"{chip}, macOS {platform.mac_ver()[0]}")
+    else:
+        report("FAIL", "Apple Silicon Mac required", f"{platform.system()} {platform.machine()}")
+    ram = int(sysctl("hw.memsize") or 0) / 2**30
+    report("ok" if ram >= MIN_RAM_GB else "FAIL", "RAM", f"{ram:.0f} GB (need {MIN_RAM_GB})")
+
+    # packages
+    for mod in (
+        "mlx.core",
+        "mlx_vlm",
+        "PIL",
+        "pypdfium2",
+        "rapidfuzz",
+        "Vision",
+        "huggingface_hub",
+    ):
+        try:
+            importlib.import_module(mod)
+            report("ok", f"import {mod}")
+        except ImportError as e:
+            report("FAIL", f"import {mod}", f"{e} (run `uv sync`)")
+
+    # GPU and Apple Vision run in child processes with a timeout: a stuck Metal/Vision call must
+    # never hang the check, and the two don't share a process (as in the real runs).
+    out = probe("MLX on GPU", GPU_CODE, timeout=60)
+    if out is not None:
+        report("ok", "MLX on GPU", out)
+    out = probe(
+        "Apple Vision reads the synthetic page",
+        VISION_CODE,
+        timeout=180,
+        hint="the very first Vision request compiles its model, up to ~1 min",
+    )
+    if out is not None:
+        ok = "Folgen und Reihen" in out
+        report("ok" if ok else "FAIL", "Apple Vision reads the synthetic page", out[:40] + "…")
+
+    # models and disk
+    from huggingface_hub import scan_cache_dir
+
+    cached = {r.repo_id for r in scan_cache_dir().repos}
+    missing_gb = 0.0
+    for key, (repo, _) in run.MODELS.items():
+        if repo in cached:
+            report("ok", f"model {key}", "downloaded")
+        else:
+            missing_gb += MODEL_GB.get(repo, 0)
+            report("WARN", f"model {key}", f"not downloaded yet ({MODEL_GB.get(repo, '?')} GB)")
+    free = shutil.disk_usage(run.PILOT).free / 1e9
+    if free < MIN_FREE_GB:
+        report("FAIL", "free disk", f"{free:.1f} GB (need {MIN_FREE_GB})")
+    elif free < missing_gb + MIN_FREE_GB:
+        report("WARN", "free disk", f"{free:.1f} GB, missing models need {missing_gb:.1f} GB")
+    else:
+        report("ok", "free disk", f"{free:.1f} GB")
+
+    # inputs and tools
+    n = len([p for p in (run.PILOT / "scans").iterdir() if not p.name.startswith(".")])
+    report("ok" if n else "FAIL", "pilot/scans", f"{n} file(s)")
+    report("ok" if shutil.which("typst") else "WARN", "typst", "needed for `just synthetic` only")
+
+    # multi-day runs: the Mac must not sleep
+    sleep = subprocess.run(["pmset", "-g"], capture_output=True, text=True, check=False).stdout
+    line = next((s.strip() for s in sleep.splitlines() if s.strip().startswith("sleep")), "")
+    report(
+        "ok" if line.split()[1:2] == ["0"] else "WARN",
+        "system sleep off for long runs",
+        line or "unknown",
+    )
+
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

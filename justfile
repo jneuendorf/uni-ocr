@@ -22,8 +22,12 @@ test:
     uv run pilot/eval.py --selftest
     uv run pilot/run.py --selftest
 
-# Run one pilot model over all inputs, e.g. `just run qwen3-vl-4b --force`
-run model *args:
+# Smoke test: hardware, packages, GPU, Apple Vision, models, disk ("all systems green?")
+doctor:
+    uv run python -m pilot.doctor
+
+# Run one pilot model over all inputs, e.g. `just run qwen3-vl-4b --force` (runs doctor first)
+run model *args: doctor
     uv run pilot/run.py {{model}} {{args}}
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)

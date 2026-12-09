@@ -3,8 +3,9 @@
 Goal: pick the models (reader A/B), see what your handwriting does to them, and measure speed and
 memory, before building the real pipeline. Plan and decisions: [todo.md](todo.md) Phase 1.
 
-Shortcuts: `just` lists the recipes (`format`, `check` = ruff + ty, `typecheck`, `test`, `run <model>`,
-`eval`, `synthetic`).
+Shortcuts: `just` lists the recipes (`doctor`, `format`, `check` = ruff + ty, `typecheck`, `test`,
+`run <model>`, `eval`, `synthetic`). `just doctor` is the "all systems green?" check (hardware, packages,
+GPU, Apple Vision, downloaded models, disk, sleep setting); `just run` runs it first and stops on a FAIL.
 
 ## Layout
 
