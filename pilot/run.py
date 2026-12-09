@@ -262,7 +262,8 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
     if not todo:
-        sys.exit(f"nothing to do ({len(scans)} scans, all done for {args.model})")
+        print(f"nothing to do ({len(scans)} scans, all done for {args.model})")
+        return
 
     if args.model == VISION:
         for scan in todo:
