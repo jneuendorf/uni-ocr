@@ -102,6 +102,8 @@ UI reads/writes. Human versions are also mirrored to `courses/<c>/overrides/<pag
 - Started by a **launchd** user agent (`KeepAlive`, `RunAtLoad`), so it restarts after crashes and reboots.
   Set the Mac to restart after power failure and to never sleep (Energy settings / `pmset`).
 - Approving blocks enqueues a cheap "compile" job, so the PDF updates within seconds.
+- The prep loop stays a few pages ahead of the GPU loop (a small queue of upright, preprocessed
+  pages), so a short pause in prep, e.g. an Apple Vision outage, doesn't idle the GPU.
 
 ## 5. Review UI: as simple as possible
 
@@ -167,6 +169,7 @@ Three severities, so a single bad page never blocks the run:
 | N consecutive page failures (e.g. 5): crash, OOM, model load failure | Something is broken globally |
 | Fingerprint changed mid-course without an explicit re-run job | No course half with one config, half with another |
 | SQLite integrity check fails | The database is the source of truth for decisions |
+| Apple Vision still fails after its retries (see below) | Orientation and reader C need it; the notification says to restart the Mac |
 
 ### Pause course (the model doesn't fit this material)
 
@@ -186,6 +189,22 @@ effective, content cut off at the edge, duplicate (perceptual hash), missing pag
 numbers), page timeout, uncovered-ink ratio extreme (> ~30%, so the layout is unusable).
 
 All thresholds live in one config file and get tuned on the pilot. Every stop is logged with its reason.
+
+### Apple Vision outages
+
+Apple Vision runs on the Neural Engine, which failed on the development Mac more than once (2026-12):
+a request that never answered (fixed by killing the stuck process), and a runtime error
+(`e5rtError 13`) on every request. Both errors seen were while macOS was compiling Neural Engine
+models in the background (after a restart or long GPU runs), and Vision worked again a few minutes
+later; that's two incidents, not proof. So a Vision failure is treated as temporary first:
+
+1. Error or time limit (60 s): the prep loop waits ~2 min, then retries the page, up to 3 times.
+   The GPU loop keeps working through the pages already prepared.
+2. Still failing: **halt**, with a notification "Apple Vision unavailable, restart the Mac". Course,
+   page and counts only, as always. After the restart, the first requests can take up to a minute
+   while macOS recompiles its models.
+
+Re-measure on the pipeline machine: if Vision never fails there, the retries cost nothing.
 
 ## 7. Notifications to another device
 

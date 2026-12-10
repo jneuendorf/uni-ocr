@@ -60,8 +60,10 @@
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
 - [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
 - [ ] Worker: prep loop (CPU/Neural Engine) ahead of GPU loop, both models kept loaded. Every external call
-      (Vision, models, Typst) has a time limit; a hang becomes a page quarantine + notification, and a
-      repeated Vision hang a halt (it needs a restart), instead of a silent multi-day stall.
+      (Vision, models, Typst) has a time limit; a hang becomes a page quarantine + notification instead of a
+      silent multi-day stall. Apple Vision errors and timeouts are retried after a wait (~2 min, ≤ 3 times)
+      before a halt; prep stays a few pages ahead, so the GPU loop keeps working meanwhile
+      ([review.md](review.md#apple-vision-outages)).
 - [ ] Readers A/B/C + voting, as a cascade (B only on A/C disagreement or kinds C can't read). Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
