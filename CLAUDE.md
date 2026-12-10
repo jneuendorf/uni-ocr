@@ -13,9 +13,10 @@ Runs on an Apple Silicon Mac, at least 16 GB unified memory (24 GB recommended).
   data), commit messages, branch names, PR text. That means no names, email addresses, user names or home
   paths, no machine models or specs (state requirements instead, e.g. "at least 16 GB"), no storage locations
   of the scans, and no content of the real notes. Check the staged diff and the message before every commit.
-- **Work on branches.** Start each piece of work on a new branch from `main` (`feat/…`, `fix/…`, `docs/…`).
-  Unpushed branch commits may be amended, squashed or rebased freely; `main` and anything pushed are never
-  rewritten. Merge into `main` (fast-forward, rebase the branch first if needed) and push only when asked.
+- **One branch per development phase**, not per change: all work of the current phase goes on its branch
+  (now `pilot`), so `main` never needs a force push. Commits stay one topic each. Start a new branch from
+  `main` only for a new phase or when asked. Unpushed branch commits may be amended, squashed or rebased
+  freely; `main` and anything pushed are rewritten only when asked. Merge into `main` (fast-forward, rebase the branch first if needed) and push only when asked.
 - **Work is only done when `just check` (ruff + ty) and `just test` (self-tests) both pass.** Run `just format`
   first if `check` reports formatting.
 
