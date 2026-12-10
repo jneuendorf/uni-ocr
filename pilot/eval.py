@@ -61,7 +61,7 @@ def split(md: str) -> tuple[str, str, str]:
     md = CODE_RE.sub(" ", md)
     math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
     prose = MATH_RE.sub(" ", md)
-    prose = re.sub(r"\[FIGURE:[^\]]*\]", " ", prose)  # figure stubs aren't text
+    prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose), norm_math(math), norm(code)
 
@@ -192,6 +192,8 @@ def selftest() -> None:
         == 1.0
     )
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    # figure placeholders, with or without a description, are not prose
+    assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
     print("selftest ok")
 
 
