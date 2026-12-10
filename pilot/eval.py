@@ -2,6 +2,7 @@
 
     uv run pilot/eval.py            # summary table, one row per model
     uv run pilot/eval.py -v         # plus one row per page
+    uv run pilot/eval.py --pages 'p*'   # only pages matching the glob, e.g. without the synthetic 000*
     uv run pilot/eval.py --selftest
 
 Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc. (Markdown, math as $...$ / $$...$$, code fenced).
@@ -10,6 +11,7 @@ Lower CER is better; 0 = perfect.
 """
 
 import argparse
+import fnmatch
 import json
 import re
 import unicodedata
@@ -125,6 +127,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--pages", default="*", help="only pages matching this glob, e.g. 'p*'")
     args = ap.parse_args()
     if args.selftest:
         return selftest()
@@ -139,7 +142,7 @@ def main() -> None:
         for pred in sorted(run.glob("*.md")):
             page = pred.stem
             truth = truths.get(page.split("@")[0])  # dpi/color variants share their master's truth
-            if truth is None:
+            if truth is None or not fnmatch.fnmatch(page, args.pages):
                 continue
             meta = run / f"{page}.json"
             row = score(pred.read_text(), truth) | (

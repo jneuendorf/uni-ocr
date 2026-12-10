@@ -29,9 +29,10 @@ pilot/
 
 ## Steps
 
-1. **Scan ~30 pages** into `pilot/scans/` (300 dpi, PNG), named so they sort: `0001-analysis-neat.png`,
-   `0002-info2-code.png`, … Cover neat and messy handwriting, pencil, dense formulas, a function graph, an
-   automaton, a table, and handwritten plus printed code.
+1. **Scan ~30 pages** into `pilot/scans/` (300 dpi, PNG), named with a `p` so they sort and stay apart from
+   the synthetic `000*` test pages: `p01-analysis-neat.png`, `p02-info2-code.png`, … Cover neat and messy
+   handwriting, pencil, dense formulas, a function graph, an automaton, a table, handwritten plus printed
+   code, and a few printed handouts and exercise sheets with your handwriting on them.
    **PDFs** can go into `scans/` as they are, and **sideways pages** are fine. `run.py` turns
    every input upright and caches it in `cache/`. The direction comes from Apple Vision, which reads text in
    any orientation and reports each line's direction. A pure drawing without text is left as it is.
@@ -72,9 +73,9 @@ pilot/
 3. **Ground truth**: for ~10 pages, copy the best model's `.md` into `pilot/truth/` and correct it by
    hand. That's much faster than typing from scratch. Format: Markdown, math as `$…$` / `$$…$$`, code in
    fenced blocks, drawings as `[FIGURE: …]` (ignored by the scorer).
-4. **Score**:
+4. **Score** your pages only (`--pages 'p*'`; without it, the synthetic pages are averaged in too):
    ```bash
-   uv run pilot/eval.py -v
+   just eval -v --pages 'p*'
    ```
 
 ## Reading the scores
