@@ -21,11 +21,12 @@
       formulas, function graph, automaton, tree/graph, table, code (handwritten and printed).
 - [x] `uv` project with `mlx-vlm`, pilot harness (`pilot/run.py`, `pilot/eval.py`), smoke-tested
       on a synthetic page. How to use it: [pilot.md](pilot.md).
-- [ ] Free disk space (~17 GB free; all pilot models need ~11 GB). Later: `brew install pandoc potrace`.
-- [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth
-      (Label Studio OCR template for now, or a first cut of the review UI). Freeze ~10 pages as holdout.
-- [ ] Run candidates on the pilot set: PaddleOCR-VL 1.6, GLM-OCR, Docling (Granite-Docling v2),
-      Qwen3-VL-8B 4-bit, plus one newer model (OvisOCR2/TeleOCR) if an MLX build exists.
+- [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
+      scan and the `.md` side by side in Zed and fix the text. Freeze ~10 pages as holdout.
+- [ ] Run the candidates on the pilot set (`just run <model>`): PaddleOCR-VL 1.8, GLM-OCR, Qwen3-VL-4B and
+      -8B (4-bit), Apple Vision. Optional: Granite-Docling v2 (needs the `docling` CLI, outputs DocTags) and
+      a newer model (OvisOCR2/TeleOCR) if an MLX build exists. `just doctor` shows missing models and
+      whether the disk has room for them.
 - [ ] Also try prompting + few-shot with your own crops on the general VLM ([adaptation.md](adaptation.md) steps 2–3).
 - [x] Eval script: CER (all/text/math/code), umlaut words, seconds, peak memory, token probability.
 - [ ] Layout model + per-block mode, so the specialists are tested in their real mode:
@@ -62,7 +63,7 @@
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
 - [ ] LaTeX→Typst via `tex2typst`, `mitex` fallback.
-- [ ] Figures: crop + binarize/potrace + VLM caption.
+- [ ] Figures: crop + binarize/potrace + VLM caption (`brew install potrace`).
 - [ ] Review UI: the one screen (crop | editable proposal with disagreements highlighted | preview),
       keyboard only, `P` for page context, undo. Approvals write overrides + `dataset/`.
 - [ ] Headless setup: launchd agent, never sleep, restart after power loss, Tailscale for UI access.
