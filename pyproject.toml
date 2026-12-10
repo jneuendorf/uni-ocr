@@ -3,6 +3,7 @@ name = "uni-ocr"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+    "huggingface-hub>=2.6.0",
     "mlx-vlm>=0.8.4",
     "pillow>=13.0.0",
     "pyobjc-framework-vision>=13.1",

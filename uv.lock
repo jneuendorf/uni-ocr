@@ -2074,6 +2074,7 @@ name = "uni-ocr"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "huggingface-hub" },
     { name = "mlx-vlm" },
     { name = "pillow" },
     { name = "pyobjc-framework-vision" },
@@ -2089,6 +2090,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "huggingface-hub", specifier = ">=2.6.0" },
     { name = "mlx-vlm", specifier = ">=0.8.4" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pyobjc-framework-vision", specifier = ">=13.1" },
