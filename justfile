@@ -4,25 +4,26 @@ default:
 
 # Format code and sort imports
 format:
-    uv run ruff format pilot
-    uv run ruff check --select I --fix pilot
+    uv run ruff format pilot pipeline
+    uv run ruff check --select I --fix pilot pipeline
 
 # Lint (ruff) and typecheck (ty)
 check:
-    uv run ruff format --check pilot
-    uv run ruff check pilot
-    uv run ty check pilot
+    uv run ruff format --check pilot pipeline
+    uv run ruff check pilot pipeline
+    uv run ty check pilot pipeline
 
 # Typecheck only
 typecheck:
-    uv run ty check pilot
+    uv run ty check pilot pipeline
 
-# Self-tests of the scorer and the orientation detection
+# Self-tests: scorer, orientation detection, course.toml check
 test:
     uv run pilot/eval.py --selftest
     uv run pilot/run.py --selftest
+    uv run python -m pipeline.course --selftest
 
-# Smoke test: hardware, packages, GPU, Apple Vision, models, disk ("all systems green?")
+# Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor:
     uv run python -m pilot.doctor
 
@@ -38,6 +39,10 @@ eval *args:
 synthetic:
     pilot/synthetic/build.sh
 
+# Add a course's new scans to its course.toml with the default category, e.g. `just prepare 2014ws-analysis-1`
+prepare course:
+    uv run python -m pipeline.course prepare {{course}}
+
 # Remove derived files: model outputs and the cache (asks first). Models stay, see clean-models.
 clean: clean-runs clean-cache clean-py
 
@@ -52,7 +57,7 @@ clean-cache:
 
 # Remove Python and tool caches
 clean-py:
-    find pilot -name __pycache__ -type d -prune -exec rm -rf {} +
+    find pilot pipeline -name __pycache__ -type d -prune -exec rm -rf {} +
     rm -rf .ruff_cache
 
 # Pick which of this project's models to delete from the Hugging Face cache (shows required/optional)

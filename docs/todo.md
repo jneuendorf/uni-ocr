@@ -57,15 +57,16 @@
 
 ## Phase 2: minimal pipeline (one course end-to-end)
 
-- [ ] Folder layout + `course.toml` with `masters` path (see [pipeline.md](pipeline.md#folder-layout)); `doctor` checks
-      each course's `course.toml` before a run: masters path mounted, only known keys and categories, every listed
-      document exists ([review.md](review.md#documents-category-first-then-progress)).
+- [ ] Folder layout + `course.toml` with `masters` path (see [pipeline.md](pipeline.md#folder-layout)).
+      ~~`doctor` checks each course's `course.toml`~~: done (`pipeline/course.py`), masters path reachable, only
+      known keys and categories, every listed document exists ([review.md](review.md#documents-category-first-then-progress)).
 - [ ] Optional: `course.schema.json` for editor checks (`#:schema` line, Taplo), plus a self-test that its categories
       match the code. First check that Zed's TOML extension honors it.
 - [ ] SQLite state store (blocks, states, decisions, jobs, stop log).
-- [ ] Documents: category per document in `course.toml` (`pipeline prepare` adds new ones with the default),
-      progress computed from pages and blocks, "waiting for you" with a reason, course overview as counts.
-      Triage check at the start of processing, skipped once you confirmed a category after a flag
+- [ ] Documents: ~~category per document in `course.toml`, `just prepare <course>` adds new ones with the
+      default, course overview as counts~~ (done; states so far: new / ready). Still open, with the stage store:
+      processing / review / done computed from pages and blocks, "waiting for you" with a reason, and the
+      triage check at the start of processing, skipped once you confirmed a category after a flag
       ([review.md](review.md#documents-category-first-then-progress)).
 - [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.

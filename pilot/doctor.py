@@ -1,4 +1,5 @@
-"""Check that all systems are green before a run: hardware, packages, GPU, Apple Vision, models, disk.
+"""Check that all systems are green before a run: hardware, packages, GPU, Apple Vision, models, disk,
+and every course's course.toml.
 
     uv run python -m pilot.doctor        # or: just doctor
 
@@ -13,6 +14,7 @@ import subprocess
 import sys
 
 from pilot import run
+from pipeline import course
 
 # Download sizes from Hugging Face, 2026-12-09.
 # ponytail: hardcoded so the check works offline; refresh when MODELS changes
@@ -143,6 +145,15 @@ def main() -> None:
     n = len([p for p in (run.PILOT / "scans").iterdir() if not p.name.startswith(".")])
     report("ok" if n else "FAIL", "pilot/scans", f"{n} file(s)")
     report("ok" if shutil.which("typst") else "WARN", "typst", "needed for `just synthetic` only")
+
+    # courses: a course runs only with a valid course.toml and every document categorized
+    for c in course.all_courses():
+        if c.errors:
+            report("FAIL", f"course {c.name}", "course.toml: " + "; ".join(c.errors))
+        elif "new" in c.states().values():
+            report("WARN", f"course {c.name}", f"{c.summary()}: run `just prepare {c.name}`")
+        else:
+            report("ok", f"course {c.name}", c.summary())
 
     # multi-day runs: the Mac must not sleep
     sleep = subprocess.run(["pmset", "-g"], capture_output=True, text=True, check=False).stdout
