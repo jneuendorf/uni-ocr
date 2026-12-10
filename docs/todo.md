@@ -8,7 +8,9 @@
       pages. Small enough for the 8B model + second opinion everywhere (~3–5 min/page → about 2–10 days).
 - [x] **Language**: mostly **German** (with English CS terms/code). Pilot must include German-heavy
       pages, and check umlauts/ß explicitly in the eval (see [tools.md](tools.md#german)).
-- [x] **Printed handouts**: searchable PDF only (OCRmyPDF, `mode = "pdf"`), no Typst.
+- [x] **Printed handouts**: searchable PDF only (OCRmyPDF), no Typst. You give each document a category
+      (`notes` / `pdf`) before a course starts; a triage check flags mismatches
+      ([review.md](review.md#documents-category-first-then-progress)).
 - [x] **Where raw masters live**: **configurable per course** (each semester/course lives in its own place):
       `masters = "/Volumes/…"` in `course.toml`. `just doctor` checks the path is reachable before a run.
 - [x] **HTML output**: PDF now, HTML later from the same `.typ` files once Typst's export is stable.
@@ -18,7 +20,8 @@
 ## Phase 1: pilot (decides the tech stack)
 
 - [ ] Scan ~30 representative pages: neat and messy handwriting, pencil, printed script, dense
-      formulas, function graph, automaton, tree/graph, table, code (handwritten and printed).
+      formulas, function graph, automaton, tree/graph, table, code (handwritten and printed), plus a few
+      printed handouts and exercise sheets with your handwriting on them (for the triage signals).
 - [x] `uv` project with `mlx-vlm`, pilot harness (`pilot/run.py`, `pilot/eval.py`), smoke-tested
       on a synthetic page. How to use it: [pilot.md](pilot.md).
 - [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
@@ -45,6 +48,8 @@
       blocks on our data?
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial
       stop-criterion thresholds.
+- [ ] Triage signals (line regularity, ink color, reader agreement, layout labels): how well do they separate
+      printed-only from handwritten pages, and printed pages with handwriting on them?
 
 - [x] ~~Test `batch_generate` on reader B (Qwen3-VL)~~: only faster for same-size images, slower for real
       mixed-size crops, so not used ([pipeline.md](pipeline.md)).
@@ -53,8 +58,15 @@
 ## Phase 2: minimal pipeline (one course end-to-end)
 
 - [ ] Folder layout + `course.toml` with `masters` path (see [pipeline.md](pipeline.md#folder-layout)); `doctor` checks
-      each course's masters path is mounted.
+      each course's `course.toml` before a run: masters path mounted, only known keys and categories, every listed
+      document exists ([review.md](review.md#documents-category-first-then-progress)).
+- [ ] Optional: `course.schema.json` for editor checks (`#:schema` line, Taplo), plus a self-test that its categories
+      match the code. First check that Zed's TOML extension honors it.
 - [ ] SQLite state store (blocks, states, decisions, jobs, stop log).
+- [ ] Documents: category per document in `course.toml` (`pipeline prepare` adds new ones with the default),
+      progress computed from pages and blocks, "waiting for you" with a reason, course overview as counts.
+      Triage check at the start of processing, skipped once you confirmed a category after a flag
+      ([review.md](review.md#documents-category-first-then-progress)).
 - [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.

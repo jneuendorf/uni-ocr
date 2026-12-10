@@ -29,7 +29,93 @@ image. Extra safeguards:
 | Typst compile of the page | Broken markup silently dropping content | Offending block falls back to its image. |
 | Each page in the PDF carries a small link/ID to its source scan | Last-resort human check | Open the scan from the PDF in one click. |
 
-## 2. Block states, locking and staleness
+## 2. Document and block states, locking and staleness
+
+### Documents: category first, then progress
+
+A **document** is one scanned file in a course's `masters` folder (usually one scanner batch, as PDF
+or images). Before a course starts, you give every document a **category**:
+
+| Category | Route |
+|----------|-------|
+| `notes` | Full pipeline → Typst. Anything with handwriting, including printed sheets you wrote on. |
+| `pdf` | OCRmyPDF only → searchable PDF. Purely printed handouts and exercise sheets. |
+
+Categories live in `course.toml`, so they're plain files like the overrides and survive a lost database:
+
+```toml
+default_category = "notes"   # pre-filled for new documents; you confirm the list once
+
+[documents]
+"2014-10-17-vorlesung.pdf" = "notes"
+"uebungsblatt-03.pdf"      = "pdf"
+```
+
+`pipeline prepare <course>` adds documents it hasn't seen yet with the default category, so you only
+edit the exceptions. A course starts only when every document has a category.
+
+**Checked before every run.** `course.toml` is a hand-edited file, so `just doctor` (before every run) and
+`pipeline prepare` check it and refuse to start a course that fails. The allowed categories are one
+constant in the pipeline code; the check reads the file with `tomllib` (stdlib), no extra dependency.
+
+| Problem | Example | Result |
+|---------|---------|--------|
+| Unknown category | `"uebungsblatt-03.pdf" = "pfd"` | Error naming the file and the allowed values |
+| Unknown or misspelled key | `default_categroy = "notes"` | Error (would otherwise be silently ignored) |
+| Listed document missing from `masters` | File renamed after categorizing | Error naming the file |
+| `masters` not reachable | External drive not mounted | Error |
+| Document in `masters` but not listed | A new scan | No error: it's **new**, waiting for a category |
+
+**Optional: checked while you type.** A JSON Schema (`course.schema.json` in the repo) plus this first
+line in each `course.toml` (relative to that file):
+
+```toml
+#:schema ../../course.schema.json
+```
+
+Editors whose TOML support uses the Taplo language server then mark unknown keys and wrong categories
+and suggest the allowed values. Zed's TOML extension and VS Code's "Even Better TOML" are believed to;
+try it in Zed before relying on it. A self-test checks that the schema's allowed categories equal the
+constant in the code, so adding a category fails `just test` until both agree.
+
+**Store your decisions, compute the progress.** Pages and blocks already record how far they are
+(read, quarantined, `needs_review`, accepted), so a document's progress is computed from them. A stored
+"done" next to a reopened block could contradict it; a computed one can't.
+
+| State | Stored or computed | Meaning |
+|-------|-------------------|---------|
+| **new** | computed: not in `[documents]` | Waiting for your category |
+| **ready** | stored: the category | Waiting for the worker |
+| **processing** | computed: some pages not read yet | |
+| **review** | computed: all pages read, some blocks need review | |
+| **done** | computed: every block accepted, PDF built | |
+| **waiting for you** | stored, with a reason | Skipped until you act: triage mismatch, course paused, halt |
+
+A **course** shows counts, not one word, so a single stuck document stays visible:
+"12 done · 3 review · 20 processing · 1 waiting for you".
+
+**Triage check: catch a wrong category once.** At the start of processing, before any model reads
+a page, cheap per-page signals compare each page with its document's category:
+
+| Signal | Printed | Handwritten |
+|--------|---------|-------------|
+| Apple Vision line boxes | Even heights, straight baselines, even spacing, straight left margin | Uneven heights and spacing, wavy baselines |
+| Ink color (color scan) | Black/gray toner | Often blue ink or pencil gray |
+| Two readers agree (Apple Vision vs reader A) | Almost exactly | Noticeably less |
+| Layout labels | Header, footer, page number, footnote | Rarely |
+
+- A `pdf` document with handwriting on any page (e.g. your solutions on an exercise sheet) → **waiting
+  for you**: "handwriting found on page 3". This matters most: Tesseract can't read handwriting, so on
+  the `pdf` route it would stay an unsearchable image.
+- A `notes` document where every page looks printed → **waiting for you**: "looks printed-only". Missing
+  this one only costs processing time.
+- You confirm or change the category. The document then gets a note **confirmed after a flag**: the
+  triage check never runs on it again, so your decision is final. The overview can show the note, e.g.
+  "processing (2nd attempt)".
+- When unsure, keep `notes`: the full pipeline reads printed text easily, it just takes longer.
+
+The signals' thresholds are measured on the pilot pages, like every other threshold. Since a flag only
+asks you, a wrong flag costs one decision.
 
 ### Best available version (what goes into the PDF)
 
@@ -157,7 +243,7 @@ Three severities, so a single bad page never blocks the run:
 | Severity | Effect |
 |----------|--------|
 | **Halt** | Worker stops all work, notifies you. Needs `pipeline resume`. |
-| **Pause course** | This course stops. The worker continues with other courses. Notifies you. |
+| **Pause course** | This course stops (its documents are **waiting for you**). The worker continues with other courses. Notifies you. |
 | **Quarantine page** | Page skipped and flagged in the UI. Everything else continues. Shows up only in the daily digest. |
 
 ### Halt (systemic: data-loss risk or garbage at scale)
@@ -196,7 +282,8 @@ Apple Vision runs on the Neural Engine, which failed on the development Mac more
 a request that never answered (fixed by killing the stuck process), and a runtime error
 (`e5rtError 13`) on every request. Both errors seen were while macOS was compiling Neural Engine
 models in the background (after a restart or long GPU runs), and Vision worked again a few minutes
-later; that's two incidents, not proof. So a Vision failure is treated as temporary first:
+later. A third failure (in a self-test, same day) came with no compile running and passed on the
+rerun, so the compile is at most one trigger. Either way, a Vision failure is treated as temporary first:
 
 1. Error or time limit (60 s): the prep loop waits ~2 min, then retries the page, up to 3 times.
    The GPU loop keeps working through the pages already prepared.
@@ -222,7 +309,7 @@ content, since it goes through a third-party server.
 
 What gets sent:
 - **Immediately**: halt, pause course, course finished, LoRA adapter trained (better/worse).
-- **Daily digest** (one message): pages done / left, review backlog per course, quarantined pages,
+- **Daily digest** (one message): pages done / left, review backlog per course, documents waiting for you, quarantined pages,
   ETA.
 
 **Dead-man's switch**: if the Mac loses power or freezes, it can't send anything. Silence looks like

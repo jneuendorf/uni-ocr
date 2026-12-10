@@ -36,7 +36,8 @@ uni-ocr/
   pipeline/                  # our glue code (Python, uv)
   courses/
     2014ws-analysis-1/
-      course.toml            # title, semester, language, lecturer, masters path, model overrides
+      course.toml            # title, semester, language, lecturer, masters path, model overrides,
+                             # category per document (`notes` / `pdf`)
                              # (raw scans are read from `masters`, wherever that course is stored)
       work/0001/             # per-page intermediate state, safe to delete & regenerate
         page.png             # preprocessed
@@ -61,8 +62,9 @@ uni-ocr/
   double pages (ScanTailor Advanced in batch mode, or `unpaper`/OpenCV if fully scripted).
 - No binarization for the OCR input. Binarize only later for figure crops.
 - Printed-only material (handouts, exercise sheets): just run **OCRmyPDF** and store the
-  searchable PDF. Re-typesetting printed handouts in Typst rarely pays off. Mark such
-  courses or folders with `mode = "pdf"` in `course.toml`.
+  searchable PDF. Re-typesetting printed handouts in Typst rarely pays off. You give each document
+  the category `pdf` or `notes` in `course.toml` before a course starts; a triage check flags pages
+  that don't fit their category ([review.md](review.md#documents-category-first-then-progress)).
 
 ## Cheap helpers: Apple Vision and classical CV
 
@@ -74,7 +76,7 @@ Not everything needs an AI model. These helpers run in milliseconds and cover th
 | Third reading of text and code blocks (reader C) | Apple Vision | Different technology, so its errors are mostly independent of A's and B's. That is what makes a vote worth something. |
 | Second coverage check | Apple Vision line boxes | A text line not inside any block = the layout step missed it (complements the ink mask in [review.md](review.md)). |
 | Search text for image fallbacks | Apple Vision | See section 6. |
-| Triage: blank / printed / handwritten, text density | Apple Vision + ink ratio | Blank pages skipped; printed pages can take the `mode = "pdf"` route. |
+| Triage: blank / printed / handwritten, text density | Apple Vision line boxes + ink ratio and color | Blank pages skipped; a page that doesn't fit its document's category (`pdf` / `notes`) is flagged for you ([review.md](review.md#documents-category-first-then-progress)). |
 | Ink mask, ruled-line removal, orphan detection | OpenCV (adaptive threshold, morphology, connected components) | Pixel-exact, so "no area left out" doesn't depend on a model ([review.md](review.md) §1). |
 | Deskew, border crop, double-page split | OpenCV / `unpaper` | Geometry, no reading needed. |
 | Duplicate scans | Perceptual hash (e.g. `imagehash`) | Same page scanned twice → skipped. |
