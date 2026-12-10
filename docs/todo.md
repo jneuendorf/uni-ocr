@@ -29,16 +29,18 @@
       whether the disk has room for them.
 - [ ] Also try prompting + few-shot with your own crops on the general VLM ([adaptation.md](adaptation.md) steps 2–3).
 - [x] Eval script: CER (all/text/math/code), umlaut words, seconds, peak memory, token probability.
-- [ ] Layout model + per-block mode, so the specialists are tested in their real mode:
+- [x] Layout model + per-block mode, so the specialists are tested in their real mode:
   1. ~~Convert the weights~~: not needed. `mlx_vlm.utils.load_model()` on the raw
      `PaddlePaddle/PP-DocLayoutV3_safetensors` (133 MB) converts on load; `detect()` returns boxes, labels, reading
      order and scores, ~0.4 s/page. First look on the synthetic pages: inline formulas come as separate `formula` boxes
      *inside* `text` boxes (keep them in the text block, don't read them twice), code was labeled `text`, and the
      DFA drawing was correctly an `image`.
-  2. `run.py --layout`: detect → draw boxes onto the synthetic pages for a visual check → crop each block.
-  3. Read each crop with the specialist's task prompt for its label (PaddleOCR-VL: `OCR:`, `Formula Recognition:`,
-     `Table Recognition:`, `Chart Recognition:`), figures become `[FIGURE]` stubs.
-  4. Join the blocks in reading order into the page `.md`, so `eval.py` and the truth files stay unchanged.
+  2. ~~Detect, draw boxes, crop~~: `run.py --layout`, boxes in `cache/<page>.layout.png`, crops in `cache/<page>/`.
+  3. ~~Read each crop with its task prompt~~: per-kind prompts for PaddleOCR-VL and GLM-OCR; figures → `[FIGURE]`.
+  4. ~~Join into the page `.md`~~: `runs/<model>+layout/`. First result: better prose/umlauts, same speed
+     ([pilot.md](pilot.md)).
+- [ ] Layout mode: code detected as separate `text` lines loses fence and indentation; check on real pages
+      whether merging adjacent monospace/indented lines into one code block is needed.
 - [ ] Check: do the parsers give usable **block boxes + types**? Do log-probs separate good from bad
       blocks on our data?
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial

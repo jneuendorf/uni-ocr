@@ -21,6 +21,7 @@ MODEL_GB = {
     "mlx-community/GLM-OCR-4bit": 1.25,
     "mlx-community/Qwen3-VL-4B-Instruct-4bit": 3.11,
     "mlx-community/Qwen3-VL-8B-Instruct-4bit": 5.78,
+    run.LAYOUT_REPO: 0.13,
 }
 MIN_RAM_GB = 16
 MIN_FREE_GB = 2  # outputs, cache, model scratch
@@ -121,7 +122,10 @@ def main() -> None:
 
     cached = {r.repo_id for r in scan_cache_dir().repos}
     missing_gb = 0.0
-    for key, (repo, _) in run.MODELS.items():
+    repos = {key: repo for key, (repo, _) in run.MODELS.items()} | {
+        "layout (--layout)": run.LAYOUT_REPO
+    }
+    for key, repo in repos.items():
         if repo in cached:
             report("ok", f"model {key}", "downloaded")
         else:

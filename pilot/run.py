@@ -44,6 +44,37 @@ MODELS = {
 }
 VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
 
+# --layout: PP-DocLayoutV3 finds the blocks, each block is read with the task prompt for its kind.
+# mlx-vlm converts this raw checkpoint while loading, so no conversion step is needed.
+LAYOUT_REPO = "PaddlePaddle/PP-DocLayoutV3_safetensors"
+LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
+    "formula": "formula",
+    "table": "table",
+    "chart": "chart",
+    "image": "figure",
+    "algorithm": "code",
+    "doc_title": "title",
+    "paragraph_title": "title",
+}
+TASK_PROMPTS = {  # the specialists' own task prompts per kind; other models use their MODELS prompt
+    "paddleocr-vl": {
+        "text": "OCR:",
+        "title": "OCR:",
+        "code": "OCR:",
+        "formula": "Formula Recognition:",
+        "table": "Table Recognition:",
+        "chart": "Chart Recognition:",
+    },
+    "glm-ocr": {
+        "text": "Text Recognition:",
+        "title": "Text Recognition:",
+        "code": "Text Recognition:",
+        "formula": "Formula Recognition:",
+        "table": "Table Recognition:",
+        "chart": "Text Recognition:",
+    },
+}
+
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 CACHE = PILOT / "cache"
 VARIANT_DPI = (400, 300, 200)
@@ -247,6 +278,92 @@ def inputs(pattern: str) -> list[Path]:
     return pages
 
 
+def layout_model():
+    from pathlib import Path as _P
+
+    from huggingface_hub import snapshot_download
+    from mlx_vlm.utils import load_model
+
+    model: Any = load_model(_P(snapshot_download(LAYOUT_REPO)))
+    model.eval()
+    return model
+
+
+def contained(inner: list[float], outer: list[float]) -> float:
+    """Share of `inner`'s area inside `outer` (boxes [y0, x0, y1, x1])."""
+    h = min(inner[2], outer[2]) - max(inner[0], outer[0])
+    w = min(inner[3], outer[3]) - max(inner[1], outer[1])
+    area = (inner[2] - inner[0]) * (inner[3] - inner[1])
+    return max(h, 0) * max(w, 0) / area if area > 0 else 0.0
+
+
+def page_blocks(scan: Path, model) -> list[dict[str, Any]]:
+    """Layout blocks of a page in reading order, cached as cache/<page>.layout.json, plus a box
+    overlay cache/<page>.layout.png for a visual check and one crop per block in cache/<page>/.
+    Boxes lying mostly (>= 80%) inside a bigger box are dropped: the detector reports inline
+    formulas as separate boxes inside their paragraph, and they must not be read twice."""
+    from PIL import Image, ImageDraw
+
+    cache = CACHE / f"{scan.stem}.layout.json"
+    if fresh(cache, scan):
+        return json.loads(cache.read_text())
+    im = Image.open(scan).convert("RGB")
+    found = sorted(model.detect(im), key=lambda b: -area(b["bbox"]))
+    blocks = [
+        b
+        for i, b in enumerate(found)
+        if not any(contained(b["bbox"], a["bbox"]) >= 0.8 for a in found[:i])
+    ]
+    blocks.sort(key=lambda b: b["reading_order"])
+    crops = CACHE / scan.stem
+    crops.mkdir(parents=True, exist_ok=True)
+    for old in crops.glob("*.png"):
+        old.unlink()
+    pad = 0.01  # 1% of the page around each box, so strokes at the edge aren't cut
+    overlay = im.copy()
+    draw = ImageDraw.Draw(overlay)
+    for n, b in enumerate(blocks, 1):
+        y0, x0, y1, x1 = (v / 1000 for v in b["bbox"])
+        box = (
+            round(max(x0 - pad, 0) * im.width),
+            round(max(y0 - pad, 0) * im.height),
+            round(min(x1 + pad, 1) * im.width),
+            round(min(y1 + pad, 1) * im.height),
+        )
+        b["kind"] = LABEL_KIND.get(b["label"], "text")
+        b["crop"] = str(crops / f"b{n:02}-{b['kind']}.png")
+        im.crop(box).save(b["crop"])
+        draw.rectangle(box, outline="red", width=3)
+        draw.text((box[0] + 4, box[1] + 2), f"{n} {b['label']} {b['score']:.2f}", fill="red")
+    overlay.save(CACHE / f"{scan.stem}.layout.png")
+    cache.write_text(json.dumps(blocks, indent=2) + "\n")
+    print(f"{scan.name}: {len(blocks)} blocks ({len(found) - len(blocks)} nested dropped)")
+    return blocks
+
+
+def area(b: list[float]) -> float:
+    return (b[2] - b[0]) * (b[3] - b[1])
+
+
+def to_markdown(kind: str, text: str) -> str:
+    """One block's reading as Markdown, so pages assemble like the whole-page outputs."""
+    text = text.strip()
+    if kind == "figure":
+        return "[FIGURE]"
+    if kind == "title":
+        return "# " + text.lstrip("# ")
+    if kind == "code":
+        return text if text.startswith("```") else f"```\n{text}\n```"
+    if kind == "formula":
+        body = text
+        for a, b in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
+            if body.startswith(a) and body.endswith(b) and len(body) >= len(a) + len(b):
+                body = body[len(a) : len(body) - len(b)].strip()
+                break
+        return f"$$\n{body}\n$$"
+    return text
+
+
 def token_prob_stats(logprobs: list[float]) -> dict[str, float]:
     if not logprobs:
         return {}
@@ -276,17 +393,24 @@ def main() -> None:
     )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
     ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument(
+        "--layout",
+        action="store_true",
+        help="detect blocks first and read each with its task prompt (output: runs/<model>+layout)",
+    )
     args = ap.parse_args()
     if args.selftest:
         return selftest()
     if not args.model:
         ap.error("model is required")
+    if args.layout and args.model == VISION:
+        ap.error("--layout needs an MLX model")
 
     try:
         scans = inputs(args.pages)
     except VisionStuck as e:  # cached inputs and finished pages are kept, so a rerun resumes
         sys.exit(f"{e}. Rerun to continue; if it repeats, restart the Mac (Neural Engine service).")
-    out_dir = PILOT / "runs" / args.model
+    out_dir = PILOT / "runs" / (args.model + ("+layout" if args.layout else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
     if not todo:
@@ -315,43 +439,78 @@ def main() -> None:
     model, processor = load(repo)
     # mlx-vlm's annotations don't match its own return types, so treat these as Any
     proc: Any = processor
-    chat_prompt: Any = apply_chat_template(processor, model.config, prompt, num_images=1)
+    templates: dict[str, Any] = {}
 
-    for scan in todo:
-        mx.reset_peak_memory()
-        t0 = time.perf_counter()
+    def generate(task: str, image: str) -> tuple[str, list[float], Any]:
+        if task not in templates:
+            templates[task] = apply_chat_template(processor, model.config, task, num_images=1)
         text, lps, last = [], [], None
         for r in stream_generate(
-            model,
-            proc,
-            chat_prompt,
-            image=str(scan),
-            max_tokens=args.max_tokens,
-            temperature=0.0,
+            model, proc, templates[task], image=image, max_tokens=args.max_tokens, temperature=0.0
         ):
             text.append(r.text)
             lp = chosen_logprob(r.token, r.logprobs)
             if lp is not None:
                 lps.append(lp)
             last = r
+        return "".join(text).strip(), lps, last
+
+    layout = layout_model() if args.layout else None
+    for scan in todo:
+        mx.reset_peak_memory()
+        t0 = time.perf_counter()
+        if layout is None:
+            out, lps, last = generate(prompt, str(scan))
+            prompt_tokens = last.prompt_tokens if last else 0
+            gen_tokens = last.generation_tokens if last else 0
+            hit_max = gen_tokens >= args.max_tokens
+            extra = {"prompt": prompt}
+        else:
+            parts, lps, blocks = [], [], []
+            prompt_tokens = gen_tokens = 0
+            hit_max = False
+            for b in page_blocks(scan, layout):
+                kind = b["kind"]
+                if kind == "figure":
+                    parts.append(to_markdown(kind, ""))
+                    blocks.append({**b, "seconds": 0})
+                    continue
+                task = TASK_PROMPTS.get(args.model, {}).get(kind, prompt)
+                tb = time.perf_counter()
+                text, block_lps, last = generate(task, b["crop"])
+                parts.append(to_markdown(kind, text))
+                lps += block_lps
+                n = last.generation_tokens if last else 0
+                prompt_tokens += last.prompt_tokens if last else 0
+                gen_tokens += n
+                hit_max |= n >= args.max_tokens
+                blocks.append(
+                    {
+                        **b,
+                        "task": task,
+                        "seconds": round(time.perf_counter() - tb, 2),
+                        **token_prob_stats(block_lps),
+                    }
+                )
+            out = "\n\n".join(parts)
+            extra = {"layout": LAYOUT_REPO, "blocks": blocks}
         secs = time.perf_counter() - t0
-        out = "".join(text).strip()
         meta = {
             "model": args.model,
             "repo": repo,
-            "prompt": prompt,
             "seconds": round(secs, 2),
-            "prompt_tokens": last.prompt_tokens if last else 0,
-            "generated_tokens": last.generation_tokens if last else 0,
-            "hit_max_tokens": bool(last and last.generation_tokens >= args.max_tokens),
+            "prompt_tokens": prompt_tokens,
+            "generated_tokens": gen_tokens,
+            "hit_max_tokens": hit_max,
             "peak_memory_gb": round(mx.get_peak_memory() / 1e9, 2),
             **token_prob_stats(lps),
+            **extra,
         }
         (out_dir / f"{scan.stem}.md").write_text(out + "\n")
         (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
         print(
-            f"{scan.name}: {secs:.1f}s, {meta['generated_tokens']} tok, "
-            f"{meta['peak_memory_gb']} GB, mean p={meta.get('mean_token_prob', float('nan')):.3f}"
+            f"{scan.name}: {secs:.1f}s, {gen_tokens} tok, {meta['peak_memory_gb']} GB, "
+            f"mean p={meta.get('mean_token_prob', float('nan')):.3f}"
         )
 
 

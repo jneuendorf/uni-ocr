@@ -61,6 +61,14 @@ pilot/
    uv run pilot/run.py qwen3-vl-8b
    ```
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
+   **Layout mode** (`--layout`, for the specialists' real mode): PP-DocLayoutV3 finds the blocks first, then
+   each block is read with the task prompt for its kind (`OCR:`, `Formula Recognition:`, `Table Recognition:`,
+   `Chart Recognition:`; figures become `[FIGURE]`), and the blocks are joined in reading order. Output goes
+   to `runs/<model>+layout/`, so `eval.py` shows both modes side by side. To check the detection, look at
+   `cache/<page>.layout.png` (numbered boxes with label and score) and the crops in `cache/<page>/`.
+   ```bash
+   just run paddleocr-vl --layout
+   ```
 3. **Ground truth**: for ~10 pages, copy the best model's `.md` into `pilot/truth/` and correct it by
    hand. That's much faster than typing from scratch. Format: Markdown, math as `$…$` / `$$…$$`, code in
    fenced blocks, drawings as `[FIGURE: …]` (ignored by the scorer).
@@ -116,11 +124,25 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - `self_conf` was 1.0 on every line, so its confidence says nothing here. Whether it varies on
   handwriting is a pilot question.
 
+**Layout mode** (PaddleOCR-VL `--layout`, all 10 inputs, 2026-12-10):
+
+| mode | cer_text | cer_math | words | umlaut_words | s/page |
+|---|---|---|---|---|---|
+| whole page | 23.1% | 18.4% | 96.4% | 81.7% | 5.7 |
+| `--layout` | 19.9% | 18.2% | 98.5% | 93.3% | 5.1 |
+
+- Detection was right on every page: heading, paragraphs, displayed formulas, the DFA as `image`.
+  Inline formulas came as extra boxes inside their paragraphs; they are dropped (≥ 80% inside a bigger box),
+  so nothing is read twice.
+- Better prose and umlauts at the same speed. Formulas unchanged: errors are notation (`{\frac…}`, `\displaystyle`)
+  plus spacing inside `\text{}` ("fürralle").
+- Code lost its fence and indentation (see below).
+
 ## Not covered yet (next pilot steps)
 
-- **Specialist models in their real mode**: layout model (`pp_doclayout_v3`, supported by mlx-vlm) →
-  per-block crops → `OCR:` / `Formula Recognition:` / `Table Recognition:` prompts. That gives block
-  boxes and types, which the pipeline needs, and is a fairer test of PaddleOCR-VL / GLM-OCR.
+- **Code blocks in layout mode**: the detector labeled the printed code as two separate `text` lines,
+  not `algorithm`, so the output loses the fence and the indentation. Merging adjacent short lines with
+  monospace/indent cues into one code block is a candidate fix; real pages will show how often it matters.
 - **Granite-Docling** outputs DocTags, not Markdown. Run it via the `docling` CLI and drop its
   Markdown into `pilot/runs/granite-docling/`, and `eval.py` picks it up.
 - Few-shot and glossary variants for Qwen3-VL ([adaptation.md](adaptation.md)).
