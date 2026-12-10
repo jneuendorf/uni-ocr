@@ -151,6 +151,7 @@ the specialist models are meant to run on per-block crops after a layout model, 
 
 ## Disk space
 
-The Mac had ~17 GB free at setup time. Model downloads: PaddleOCR-VL 4-bit and GLM-OCR 4-bit are ~1 GB each,
-Qwen3-VL-4B 4-bit ~3 GB, and 8B 4-bit ~6 GB. Running all four needs ~11 GB. Free space first, or delete
-models you've ruled out with `hf cache delete` (or remove their folder from `~/.cache/huggingface/hub`).
+Model downloads (4-bit): PaddleOCR-VL 0.7 GB, GLM-OCR 1.3 GB, Qwen3-VL-4B 3.1 GB, Qwen3-VL-8B 5.8 GB, layout
+model 0.1 GB; about 11 GB for all of them. Each is downloaded by its first `just run`. That run checks first
+whether the disk can hold the download plus 2 GB, and stops before downloading if not. `just clean-models`
+deletes models you've ruled out.

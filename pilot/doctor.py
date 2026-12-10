@@ -1,10 +1,13 @@
 """Check that all systems are green before a run: hardware, packages, GPU, Apple Vision, models, disk,
 and every course's course.toml.
 
-    uv run python -m pilot.doctor        # or: just doctor
+    uv run python -m pilot.doctor                      # or: just doctor
+    uv run python -m pilot.doctor MODEL [--layout ...]  # what `just run MODEL ...` checks first
 
-Exits 1 if anything is FAIL. WARN means a run works but something will bite later (e.g. a model
-still has to be downloaded, or the Mac may sleep during a multi-day run).
+Exits 1 if anything is FAIL. WARN means a run works but something will bite later (e.g. the Mac
+may sleep during a multi-day run). Given the run's model, a missing download that doesn't fit on
+the disk is a FAIL, so the run stops before it starts downloading; other missing models are only
+listed (they're downloaded by the run that needs them).
 """
 
 import importlib
@@ -79,6 +82,14 @@ def sysctl(key: str) -> str:
 
 
 def main() -> None:
+    # the run this check is for (`just run MODEL ...` passes its arguments); none = check only
+    model = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in run.MODELS else None
+    needed = (
+        ({run.MODELS[model][0]} | ({run.LAYOUT_REPO} if "--layout" in sys.argv else set()))
+        if model
+        else set()
+    )
+
     # hardware
     chip = sysctl("machdep.cpu.brand_string")
     if platform.system() == "Darwin" and platform.machine() == "arm64":
@@ -123,21 +134,28 @@ def main() -> None:
     from huggingface_hub import scan_cache_dir
 
     cached = {r.repo_id for r in scan_cache_dir().repos}
-    missing_gb = 0.0
+    download_gb = 0.0  # what this run still has to download
     repos = {key: repo for key, (repo, _) in run.MODELS.items()} | {
         "layout (--layout)": run.LAYOUT_REPO
     }
     for key, repo in repos.items():
+        size = MODEL_GB.get(repo, 0)
         if repo in cached:
             report("ok", f"model {key}", "downloaded")
+        elif repo in needed:
+            download_gb += size
+            report("ok", f"model {key}", f"downloads now ({size} GB)")
         else:
-            missing_gb += MODEL_GB.get(repo, 0)
-            report("WARN", f"model {key}", f"not downloaded yet ({MODEL_GB.get(repo, '?')} GB)")
+            report("info", f"model {key}", f"not downloaded ({size} GB, fetched by its first run)")
     free = shutil.disk_usage(run.PILOT).free / 1e9
-    if free < MIN_FREE_GB:
-        report("FAIL", "free disk", f"{free:.1f} GB (need {MIN_FREE_GB})")
-    elif free < missing_gb + MIN_FREE_GB:
-        report("WARN", "free disk", f"{free:.1f} GB, missing models need {missing_gb:.1f} GB")
+    if free < download_gb + MIN_FREE_GB:
+        need = f"{download_gb:.1f} GB download + " if download_gb else ""
+        report(
+            "FAIL",
+            "free disk",
+            f"{free:.1f} GB, this run needs {need}{MIN_FREE_GB} GB room. "
+            "Free space, or `just clean-models` to drop models you've ruled out",
+        )
     else:
         report("ok", "free disk", f"{free:.1f} GB")
 

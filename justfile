@@ -25,11 +25,11 @@ test:
     uv run python -m pipeline.course --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
-doctor:
-    uv run python -m pilot.doctor
+doctor *args:
+    uv run python -m pilot.doctor {{args}}
 
 # Run one pilot model over all inputs, e.g. `just run qwen3-vl-4b --force` (runs doctor first)
-run model *args: doctor
+run model *args: (doctor model args)
     uv run python -m pilot.run {{model}} {{args}}
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
