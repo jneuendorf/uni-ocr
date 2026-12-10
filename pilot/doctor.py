@@ -139,8 +139,12 @@ def main() -> None:
 
     # models and disk
     from huggingface_hub import scan_cache_dir
+    from huggingface_hub.errors import CacheNotFound
 
-    cached = {r.repo_id for r in scan_cache_dir().repos}
+    try:
+        cached = {r.repo_id for r in scan_cache_dir().repos}
+    except CacheNotFound:  # nothing downloaded yet on this machine
+        cached = set()
     download_gb = 0.0  # what this run still has to download
     repos = {key: repo for key, (repo, _) in run.MODELS.items()} | {
         "layout (--layout)": run.LAYOUT_REPO
