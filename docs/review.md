@@ -66,16 +66,15 @@ constant in the pipeline code; the check reads the file with `tomllib` (stdlib),
 | `masters` not reachable | External drive not mounted | Error |
 | Document in `masters` but not listed | A new scan | No error: it's **new**, waiting for a category |
 
-**Optional: checked while you type.** A JSON Schema (`course.schema.json` in the repo) plus this first
-line in each `course.toml` (relative to that file):
+**Optional: checked while you type.** A JSON Schema (`course.schema.json` in the repo root) plus this
+first line in each `course.toml` (relative to that file; `just prepare` adds it if missing):
 
 ```toml
 #:schema ../../course.schema.json
 ```
 
 Editors whose TOML support uses the Taplo language server then mark unknown keys and wrong categories
-and suggest the allowed values. Zed's TOML extension and VS Code's "Even Better TOML" are believed to;
-try it in Zed before relying on it. A self-test checks that the schema's allowed categories equal the
+and suggest the allowed values. Confirmed in Zed; VS Code's "Even Better TOML" should work the same way. A self-test checks that the schema's allowed categories equal the
 constant in the code, so adding a category fails `just test` until both agree.
 
 **Store your decisions, compute the progress.** Pages and blocks already record how far they are

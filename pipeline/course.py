@@ -14,6 +14,7 @@ A course is a folder `courses/<name>/` with a `course.toml` (see docs/review.md,
 """
 
 import json
+import os
 import sys
 import tomllib
 import unicodedata
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+SCHEMA = ROOT / "course.schema.json"  # for editors (Taplo), see docs/review.md
 COURSES = ROOT / "courses"
 CATEGORIES = ("notes", "pdf")
 # ponytail: only the keys used so far; add model overrides etc. when the pipeline reads them
@@ -112,20 +114,24 @@ def prepare(course_dir: Path) -> Course:
     """Add documents found in masters but missing in [documents], with the default category.
 
     Edits course.toml as text, so your comments and order stay: new lines go at the end of the
-    [documents] table (which is created if missing)."""
+    [documents] table (which is created if missing). Also adds the `#:schema` first line for
+    editor checks if it's missing."""
     c = load(course_dir)
     if c.errors:
         return c
+    toml = course_dir / "course.toml"
+    lines = toml.read_text(encoding="utf-8").splitlines()
+    old = list(lines)
+    if not (lines and lines[0].startswith("#:schema")):
+        lines.insert(0, f"#:schema {Path(os.path.relpath(SCHEMA, course_dir)).as_posix()}")
     new = [doc for doc, state in c.states().items() if state == "new"]
-    if not new:
-        return c
     default = c.data.get("default_category", "notes")
     # TOML basic strings accept JSON string escapes; keep umlauts readable
     entries = [f"{json.dumps(doc, ensure_ascii=False)} = {json.dumps(default)}" for doc in new]
-    toml = course_dir / "course.toml"
-    lines = toml.read_text(encoding="utf-8").splitlines()
     start = next((i for i, s in enumerate(lines) if s.strip() == "[documents]"), None)
-    if start is None:
+    if not entries:
+        pass  # only the schema line, if anything
+    elif start is None:
         lines += ["", "[documents]", *entries]
     else:
         end = next(
@@ -135,6 +141,8 @@ def prepare(course_dir: Path) -> Course:
         while end > start + 1 and not lines[end - 1].strip():  # before blank lines between tables
             end -= 1
         lines[end:end] = entries
+    if lines == old:
+        return c
     toml.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return load(course_dir)
 
@@ -193,13 +201,20 @@ def selftest() -> None:
         c = prepare(course)
         assert c.errors == [] and set(c.states().values()) == {"ready"}, (c.errors, c.states())
         text = toml.read_text(encoding="utf-8")
-        assert text.startswith("# Analysis I\n") and '"vorlesung-01.pdf" = "notes"  # mine' in text
+        assert text.startswith(f"#:schema {os.path.relpath(SCHEMA, course)}\n# Analysis I\n"), text
+        assert '"vorlesung-01.pdf" = "notes"  # mine' in text
         assert c.categories["übung-01.pdf"] == "pdf" and c.categories["ws/blatt.png"] == "pdf"
-        assert prepare(course).categories == c.categories  # nothing new: unchanged
+        prepare(course)
+        assert toml.read_text(encoding="utf-8") == text  # nothing new: file unchanged
 
         # no [documents] table yet: it's created
         toml.write_text('masters = "../scans"\n', encoding="utf-8")
         assert prepare(course).summary() == "3 ready"
+
+    # the editor schema allows exactly what load() allows
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    assert set(schema["properties"]) == KEYS, set(schema["properties"]) ^ KEYS
+    assert tuple(schema["definitions"]["category"]["enum"]) == CATEGORIES
     print("selftest ok")
 
 

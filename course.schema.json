@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "uni-ocr course.toml",
+  "description": "One course: where its scans are and how each scanned document is processed. Checked by `just doctor` before every run; this schema only helps while editing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["masters"],
+  "properties": {
+    "title": { "type": "string", "description": "Course title, e.g. \"Analysis I\"." },
+    "semester": { "type": "string", "description": "e.g. \"WS 2014/15\"." },
+    "language": { "type": "string", "description": "Main language of the notes, e.g. \"de\"." },
+    "lecturer": { "type": "string" },
+    "masters": {
+      "type": "string",
+      "description": "Folder with this course's scans. Absolute, or relative to this file."
+    },
+    "default_category": {
+      "$ref": "#/definitions/category",
+      "description": "Category `just prepare` gives new scans. Default: \"notes\"."
+    },
+    "documents": {
+      "type": "object",
+      "description": "Every scan in `masters` (path relative to it) and its category. `just prepare <course>` adds new ones.",
+      "additionalProperties": { "$ref": "#/definitions/category" }
+    }
+  },
+  "definitions": {
+    "category": {
+      "enum": ["notes", "pdf"],
+      "description": "notes: full pipeline to Typst (anything with handwriting). pdf: OCRmyPDF only, a searchable PDF (purely printed handouts)."
+    }
+  }
+}
