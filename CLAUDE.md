@@ -15,4 +15,4 @@ Runs on an Apple Silicon Mac, at least 16 GB unified memory (24 GB recommended).
 ## Commands
 
 `just` lists all recipes: `doctor` (smoke test, runs before `just run`), `format`, `check`, `typecheck`,
-`test`, `run <model>`, `eval`, `synthetic`.
+`test`, `run <model>`, `eval`, `synthetic`, `clean` (runs + cache, asks first), `clean-models`.

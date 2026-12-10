@@ -37,3 +37,24 @@ eval *args:
 # Rebuild the synthetic test inputs from their Typst sources
 synthetic:
     pilot/synthetic/build.sh
+
+# Remove derived files: model outputs and the cache (asks first). Models stay, see clean-models.
+clean: clean-runs clean-cache clean-py
+
+# Remove all model outputs in pilot/runs (ground truth in pilot/truth is never touched)
+[confirm("Delete all model outputs in pilot/runs? [y/N]")]
+clean-runs:
+    rm -rf pilot/runs
+
+# Remove the cache: upright pages, PDF pages, dpi variants, layout boxes and crops (rebuilt on the next run)
+clean-cache:
+    rm -rf pilot/cache
+
+# Remove Python and tool caches
+clean-py:
+    find pilot -name __pycache__ -type d -prune -exec rm -rf {} +
+    rm -rf .ruff_cache
+
+# Pick which of this project's models to delete from the Hugging Face cache (shows required/optional)
+clean-models *args:
+    uv run python -m pilot.clean_models {{args}}
