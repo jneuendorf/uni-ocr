@@ -47,7 +47,7 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 
 | Model | Size | License | Why it's interesting | Mac path |
 |-------|------|---------|----------------------|----------|
-| **PaddleOCR-VL 1.6** | ~0.9B | Apache-2.0 | #1 on OmniDocBench v1.6 (~96.3). Layout stage (PP-DocLayout) detects text/table/formula/chart **with boxes** and reading order. | `mlx-community/PaddleOCR-VL-1.6-4bit` / 8-bit via mlx-vlm |
+| **PaddleOCR-VL** (1.6; the pilot uses 1.8) | ~0.9B | Apache-2.0 | 1.6: #1 on OmniDocBench v1.6 (~96.3). Layout stage (PP-DocLayout) detects text/table/formula/chart **with boxes** and reading order. | `mlx-community/PaddleOCR-VL-1.8-4bit` via mlx-vlm (pilot) |
 | **GLM-OCR** (Z.ai) | 0.9B | open (check) | ~95.2 OmniDocBench. Claims handwriting and photographed notes. Uses PP-DocLayout-V3 then parallel region recognition. In one prescription-handwriting test it was ~10× better than Tesseract. | mlx-vlm; `mlx4ocr` (pre-alpha) wraps it |
 | **MinerU 2.5 / 2.5-Pro** | 1.2B | AGPL-ish (check) | ~95.8 OmniDocBench, strong on formulas and tables. | No official Apple-Silicon path, only community MLX ports. |
 | **Docling + Granite-Docling** (IBM) | 258M / v2 500M / 2B | Apache-2.0 / MIT | Full framework: DoclingDocument JSON with **provenance boxes per element**, exports Markdown/HTML. Auto-selects MLX on Apple Silicon. | `pip install docling mlx-vlm`, `--pipeline vlm` |

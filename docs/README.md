@@ -20,7 +20,7 @@ Mac. Anything the OCR isn't confident about goes in as an image **and** into a r
    storage savings come from the derived output, which is about 100× smaller.
 2. **Don't build an OCR engine.** Use a small document-parsing VLM that outputs *layout blocks
    with bounding boxes + content* (text / formula-as-LaTeX / table / figure / code), run locally via
-   **MLX** (`mlx-vlm`). Shortlist: **PaddleOCR-VL 1.6** and **GLM-OCR** (≈0.9B, top of OmniDocBench,
+   **MLX** (`mlx-vlm`). Shortlist: **PaddleOCR-VL** (1.8 in the pilot) and **GLM-OCR** (≈0.9B, top of OmniDocBench,
    both run under MLX), with **Qwen3-VL-8B (4-bit)** as the bigger fallback for messy handwriting.
    The pipeline needs at least 16 GB of memory (24 GB recommended); models up to ~8B at 4-bit run
    comfortably, both readers loaded at once. Since the notes are

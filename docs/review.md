@@ -234,7 +234,7 @@ text line at the top ("worker running · 1,204/5,000 pages · 0 stops"), and det
 
 | Option | Verdict |
 |--------|---------|
-| Label Studio (OCR template: bbox + text per region) | OK for **pilot ground truth** with zero UI code. It can't render Typst, has no locking or staleness, and would be a second state store. |
+| Label Studio (OCR template: bbox + text per region) | Not needed: pilot ground truth is corrected in the editor next to the scan. For the pipeline it can't render Typst, has no locking or staleness, and would be a second state store. |
 | eScriptorium / OCR4all | Line-based handwriting platforms. No formulas, code, or Typst. Not a fit. |
 | **Custom one-page app** | **Recommended.** The screen above is a few hundred lines and fits the workflow exactly. |
 

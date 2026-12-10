@@ -18,7 +18,7 @@ fine-tuning. It decides **which** model we fine-tune. We use several models with
 
 | Role | Model (pilot decides) | Job | Adapted? |
 |------|------------------------|-----|----------|
-| **A: parser** | specialist, e.g. PaddleOCR-VL 1.6 (0.9B) | layout (block boxes, types, reading order) **+ first reading** of every block | **No.** Fixed task prompts, fine-tuning is CUDA/Paddle-first, and its layout skill is generic anyway. |
+| **A: parser** | specialist, e.g. PaddleOCR-VL 1.8 (0.9B) | layout (block boxes, types, reading order) **+ first reading** of every block | **No.** Fixed task prompts, fine-tuning is CUDA/Paddle-first, and its layout skill is generic anyway. |
 | **B: reader** | general VLM, e.g. Qwen3-VL-4B (4-bit) | second reading of each block, with course prompt, glossary, few-shot, LoRA | **Yes.** Everything in this doc targets B. |
 | **C: cheap checker** (per kind) | Apple Vision (text, German), TexTeller (formulas) | third opinion, nearly free | No |
 
