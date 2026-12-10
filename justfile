@@ -1,3 +1,6 @@
+# Pass recipe arguments as "$@", so quoted globs like --pages 'p*' reach Python unexpanded
+set positional-arguments
+
 # List recipes
 default:
     @just --list
@@ -26,15 +29,16 @@ test:
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor *args:
-    uv run python -m pilot.doctor {{args}}
+    uv run python -m pilot.doctor "$@"
 
 # Run one pilot model over all inputs, e.g. `just run qwen3-vl-4b --force` (runs doctor first)
-run model *args: (doctor model args)
-    uv run python -m pilot.run {{model}} {{args}}
+run model *args:
+    uv run python -m pilot.doctor "$@"
+    uv run python -m pilot.run "$@"
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:
-    uv run pilot/eval.py {{args}}
+    uv run pilot/eval.py "$@"
 
 # Rebuild the synthetic test inputs from their Typst sources
 synthetic:
@@ -63,4 +67,4 @@ clean-py:
 
 # Pick which of this project's models to delete from the Hugging Face cache (shows required/optional)
 clean-models *args:
-    uv run python -m pilot.clean_models {{args}}
+    uv run python -m pilot.clean_models "$@"
