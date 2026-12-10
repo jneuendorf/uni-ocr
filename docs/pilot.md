@@ -39,8 +39,10 @@ pilot/
    A PDF page becomes `cache/<pdf>-p001.png`: every embedded image is taken out at its own resolution (no
    resampling), turned upright, and stacked top to bottom in reading order. The page's truth file has the
    same name (`truth/<pdf>-p001.md`). Re-runs reuse the cache unless the source file changed.
-   Every Apple Vision call has a 60 s limit: once, a request waited forever on the Neural Engine. `run.py` then
-   stops with a message; rerunning resumes (if it repeats, restart the Mac).
+   Every Apple Vision call has a 60 s limit: once, a request waited forever on the Neural Engine. On a Vision
+   error or time-out `run.py` stops with a message; rerunning resumes (if it repeats, restart the Mac).
+   Vision sometimes fails once and works on the next call, so `just doctor` retries its Vision check once
+   (shown as a WARN) before failing.
    **dpi/color experiment**: put ~3 messy pages scanned at **400 dpi in color** into `masters/`. `run.py`
    derives `<page>@{400,300,200}-{color,gray}.png` and runs them all. `eval.py` scores every variant
    against the master's single `truth/<page>.md`, so `eval.py -v` shows directly what lower dpi or gray costs.

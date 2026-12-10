@@ -54,25 +54,31 @@ print(" ".join(o.topCandidates_(1)[0].string() for o in vision_lines(page)))
 """
 
 
-def probe(what: str, code: str, timeout: int, hint: str = "") -> str | None:
-    """Run code in a fresh Python; its stdout, or None after reporting FAIL."""
+def probe(what: str, code: str, timeout: int, hint: str = "", retries: int = 0) -> str | None:
+    """Run code in a fresh Python; its stdout, or None after reporting FAIL. A failure is retried
+    `retries` times, each shown as a WARN, so a one-off flake stays visible but doesn't block."""
     print(f"...   {what}" + (f" ({hint})" if hint else ""), flush=True)
-    try:
-        r = subprocess.run(
-            [sys.executable, "-c", code],
-            cwd=run.PILOT.parent,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        report("FAIL", what, f"no answer after {timeout} s")
-        return None
-    if r.returncode:
-        report("FAIL", what, (r.stderr.strip().splitlines() or ["exit " + str(r.returncode)])[-1])
-        return None
-    return r.stdout.strip()
+    error = ""
+    for attempt in range(retries + 1):
+        try:
+            r = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=run.PILOT.parent,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            error = f"no answer after {timeout} s"
+        else:
+            if not r.returncode:
+                return r.stdout.strip()
+            error = (r.stderr.strip().splitlines() or ["exit " + str(r.returncode)])[-1]
+        if attempt < retries:
+            report("WARN", what, f"failed, retrying: {error}")
+    report("FAIL", what, error)
+    return None
 
 
 def sysctl(key: str) -> str:
@@ -125,6 +131,7 @@ def main() -> None:
         VISION_CODE,
         timeout=180,
         hint="the very first Vision request compiles its model, up to ~1 min",
+        retries=1,  # Vision sometimes fails once (Neural Engine error) and works on the next call
     )
     if out is not None:
         ok = "Folgen und Reihen" in out
