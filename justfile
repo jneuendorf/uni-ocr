@@ -21,11 +21,12 @@ check:
 typecheck:
     uv run ty check pilot pipeline
 
-# Self-tests: scorer, orientation detection, course.toml check
+# Self-tests: scorer, orientation detection, course.toml check, OTSL tables
 test:
     uv run pilot/eval.py --selftest
     uv run python -m pipeline.pages --selftest
     uv run python -m pipeline.course --selftest
+    uv run python -m pilot.run --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor *args:

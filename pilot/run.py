@@ -1,6 +1,7 @@
 """Run one OCR model over all pilot scans.
 
-    uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout]   # or: just run MODEL
+    uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout [--layout-conf C]]   # or: just run MODEL
+    uv run python -m pilot.run --selftest   # OTSL table conversion
 
 Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
 direction (Apple Vision, pipeline/pages.py) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
@@ -16,6 +17,7 @@ peak memory, token-probability stats). Pages that already have output are skippe
 import argparse
 import json
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -49,6 +51,9 @@ VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX
 # --layout: PP-DocLayoutV3 finds the blocks, each block is read with the task prompt for its kind.
 # mlx-vlm converts this raw checkpoint while loading, so no conversion step is needed.
 LAYOUT_REPO = "PaddlePaddle/PP-DocLayoutV3_safetensors"
+# Minimum detection score. mlx-vlm's default 0.5 drops most handwritten blocks (they score 0.3-0.5,
+# printed ones higher): on handwritten pilot pages 0.5 found 0-3 blocks, 0.3 found nearly every line.
+LAYOUT_CONF = 0.3
 LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
     "formula": "formula",
     "table": "table",
@@ -153,18 +158,21 @@ def contained(inner: list[float], outer: list[float]) -> float:
     return max(h, 0) * max(w, 0) / area if area > 0 else 0.0
 
 
-def page_blocks(scan: Path, model) -> list[dict[str, Any]]:
+def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
     """Layout blocks of a page in reading order, cached as cache/<page>.layout.json, plus a box
     overlay cache/<page>.layout.png for a visual check and one crop per block in cache/<page>/.
     Boxes lying mostly (>= 80%) inside a bigger box are dropped: the detector reports inline
-    formulas as separate boxes inside their paragraph, and they must not be read twice."""
+    formulas as separate boxes inside their paragraph, and they must not be read twice.
+    The cache is redone when the scan changed or it was made with another `conf`."""
     from PIL import Image, ImageDraw
 
     cache = CACHE / f"{scan.stem}.layout.json"
     if fresh(cache, scan):
-        return json.loads(cache.read_text())
+        cached = json.loads(cache.read_text())
+        if isinstance(cached, dict) and cached.get("conf") == conf:
+            return cached["blocks"]
     im = Image.open(scan).convert("RGB")
-    found = sorted(model.detect(im), key=lambda b: -area(b["bbox"]))
+    found = sorted(model.detect(im, conf=conf), key=lambda b: -area(b["bbox"]))
     blocks = [
         b
         for i, b in enumerate(found)
@@ -192,7 +200,7 @@ def page_blocks(scan: Path, model) -> list[dict[str, Any]]:
         draw.rectangle(box, outline="red", width=3)
         draw.text((box[0] + 4, box[1] + 2), f"{n} {b['label']} {b['score']:.2f}", fill="red")
     overlay.save(CACHE / f"{scan.stem}.layout.png")
-    cache.write_text(json.dumps(blocks, indent=2) + "\n")
+    cache.write_text(json.dumps({"conf": conf, "blocks": blocks}, indent=2) + "\n")
     print(f"{scan.name}: {len(blocks)} blocks ({len(found) - len(blocks)} nested dropped)")
     return blocks
 
@@ -201,11 +209,39 @@ def area(b: list[float]) -> float:
     return (b[2] - b[0]) * (b[3] - b[1])
 
 
+OTSL_CELL = re.compile(r"<(fcel|ecel|lcel|ucel|xcel)>")
+
+
+def otsl_to_markdown(otsl: str) -> str:
+    """A table in OTSL (PaddleOCR-VL's `Table Recognition:` output) as a Markdown table.
+    Rows end with <nl>; each cell starts with a tag: fcel = filled, ecel = empty, and lcel/ucel/xcel
+    = merged with the cell left / above / both. Markdown can't merge cells, so merged ones stay empty.
+    The first row becomes the header."""
+    rows = []
+    for line in otsl.split("<nl>"):
+        parts = OTSL_CELL.split(line)  # [before, tag, content, tag, content, ...]
+        cells = [
+            (content.strip() if tag == "fcel" else "").replace("|", "\\|")
+            for tag, content in zip(parts[1::2], parts[2::2], strict=True)
+        ]
+        if cells:
+            rows.append(cells)
+    if not rows:
+        return otsl.strip()
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    lines = ["| " + " | ".join(r) + " |" for r in rows]
+    lines.insert(1, "|" + " --- |" * width)
+    return "\n".join(lines)
+
+
 def to_markdown(kind: str, text: str) -> str:
     """One block's reading as Markdown, so pages assemble like the whole-page outputs."""
     text = text.strip()
     if kind == "figure":
         return "[FIGURE]"
+    if kind == "table" and OTSL_CELL.search(text):
+        return otsl_to_markdown(text)
     if kind == "title":
         return "# " + text.lstrip("# ")
     if kind == "code":
@@ -240,7 +276,23 @@ def chosen_logprob(token, logprobs) -> float | None:
         return None
 
 
+def selftest() -> None:
+    otsl = "<fcel>a<fcel>b|c<nl><fcel>$x$<ecel><nl><fcel>long<lcel><nl><ucel><fcel>z<nl>"
+    want = """\
+| a | b\\|c |
+| --- | --- |
+| $x$ |  |
+| long |  |
+|  | z |"""
+    assert otsl_to_markdown(otsl) == want, otsl_to_markdown(otsl)
+    assert to_markdown("table", "| a |\n|---|") == "| a |\n|---|"  # Markdown passes through
+    assert to_markdown("text", "<fcel>x") == "<fcel>x"  # only tables are converted
+    print("selftest ok")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--selftest"]:
+        return selftest()
     ap = argparse.ArgumentParser()
     ap.add_argument("model", choices=[*MODELS, VISION])
     ap.add_argument(
@@ -253,15 +305,27 @@ def main() -> None:
         action="store_true",
         help="detect blocks first and read each with its task prompt (output: runs/<model>+layout)",
     )
+    ap.add_argument(
+        "--layout-conf",
+        type=float,
+        default=LAYOUT_CONF,
+        help=f"--layout: minimum detection score (default {LAYOUT_CONF}); "
+        "another value writes to runs/<model>+layout@<conf>",
+    )
     args = ap.parse_args()
     if args.layout and args.model == VISION:
         ap.error("--layout needs an MLX model")
+    if args.layout_conf != LAYOUT_CONF and not args.layout:
+        ap.error("--layout-conf needs --layout")
 
     try:
         scans = inputs(args.pages)
     except VisionFailed as e:  # cached inputs and finished pages are kept, so a rerun resumes
         sys.exit(f"{e}. Rerun to continue; if it repeats, restart the Mac (Neural Engine service).")
-    out_dir = PILOT / "runs" / (args.model + ("+layout" if args.layout else ""))
+    mode = ""
+    if args.layout:
+        mode = "+layout" + ("" if args.layout_conf == LAYOUT_CONF else f"@{args.layout_conf:g}")
+    out_dir = PILOT / "runs" / (args.model + mode)
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
     if not todo:
@@ -320,7 +384,7 @@ def main() -> None:
             parts, lps, blocks = [], [], []
             prompt_tokens = gen_tokens = 0
             hit_max = False
-            for b in page_blocks(scan, layout):
+            for b in page_blocks(scan, layout, args.layout_conf):
                 kind = b["kind"]
                 if kind == "figure":
                     parts.append(to_markdown(kind, ""))
@@ -344,7 +408,7 @@ def main() -> None:
                     }
                 )
             out = "\n\n".join(parts)
-            extra = {"layout": LAYOUT_REPO, "blocks": blocks}
+            extra = {"layout": LAYOUT_REPO, "layout_conf": args.layout_conf, "blocks": blocks}
         secs = time.perf_counter() - t0
         meta = {
             "model": args.model,
