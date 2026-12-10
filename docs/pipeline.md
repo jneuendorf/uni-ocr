@@ -325,7 +325,7 @@ Mac (PaddleOCR-VL, 6 pages, 2026-12-09). Every Apple Silicon Mac has one GPU, so
 | One model on the GPU | 34 s |
 | **Two model processes on the GPU at the same time** | 66–68 s each, i.e. **zero gain**. One model already saturates the GPU (memory bandwidth). |
 | One model on the GPU + Apple Vision in parallel | GPU job unchanged (34 s); Vision 0.25 s/page instead of 0.14. **The overlap is free.** |
-| `batch_generate` (several crops in one pass) | Fails for PaddleOCR-VL in mlx-vlm 0.8.4, even with identical images. Untested for Qwen3-VL. |
+| `batch_generate` (several crops in one pass) | Fails for PaddleOCR-VL in mlx-vlm 0.8.4. Qwen3-VL-4B: 1.7x faster only for same-size images, slower for real (mixed-size) crops. Not used. |
 
 So "model A on page 2 while model B is still on page 1" doesn't pay off: both share one GPU and would
 just take turns. What pays off:
@@ -341,9 +341,12 @@ just take turns. What pays off:
    block first. B (4B, several times slower) only reads blocks where A and C disagree, plus kinds C
    can't read (formulas, figures). If A and C agree on most text blocks, that removes most of B's time,
    which is the biggest single cost. Calibrate it like any other rule: A+C agreement must stay at ≤ ~2% false accepts.
-3. **Batching** same-kind crops in one pass (`batch_generate`): decoding is limited by memory bandwidth,
-   so 4–8 crops cost little more than one. It only works if the model's processor supports it. Test it on
-   reader B in the pilot.
+3. ~~**Batching** same-kind crops in one pass (`batch_generate`)~~: dropped after the pilot test
+   (Qwen3-VL-4B, mlx-vlm 0.8.4, 8 text crops from the synthetic pages, 16 GB Mac). The same crop 8 times: 15.2 s
+   one by one vs 8.7 s batched (1.7x). Real crops differ in size, and there batching was slower:
+   16.7 s vs 18.3 s for 8 crops, 6.2 s vs 6.6 s for 4. Padding them to one size made it worse
+   (20.4 s, 0.83x), since the padded crops cost more to read. Outputs matched in 7 of 8 cases; the rest
+   differed only in spacing. Retest if a later mlx-vlm batches mixed sizes better.
 4. **Prefix caching** for B's long fixed prompt (course context + glossary + few-shot examples): mlx-vlm
    has it built in (APC), so the prompt is processed once per course and kind, not per block.
 

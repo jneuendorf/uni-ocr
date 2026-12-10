@@ -46,7 +46,8 @@
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial
       stop-criterion thresholds.
 
-- [ ] Test `batch_generate` on reader B (Qwen3-VL); it fails for PaddleOCR-VL in mlx-vlm 0.8.4.
+- [x] ~~Test `batch_generate` on reader B (Qwen3-VL)~~: only faster for same-size images, slower for real
+      mixed-size crops, so not used ([pipeline.md](pipeline.md)).
 - [ ] Measure the cascade: how many text blocks A and C agree on, and the false-accept rate among them.
 
 ## Phase 2: minimal pipeline (one course end-to-end)
