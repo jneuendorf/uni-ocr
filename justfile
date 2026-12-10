@@ -21,7 +21,7 @@ typecheck:
 # Self-tests: scorer, orientation detection, course.toml check
 test:
     uv run pilot/eval.py --selftest
-    uv run pilot/run.py --selftest
+    uv run python -m pipeline.pages --selftest
     uv run python -m pipeline.course --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
@@ -30,7 +30,7 @@ doctor:
 
 # Run one pilot model over all inputs, e.g. `just run qwen3-vl-4b --force` (runs doctor first)
 run model *args: doctor
-    uv run pilot/run.py {{model}} {{args}}
+    uv run python -m pilot.run {{model}} {{args}}
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:

@@ -45,9 +45,9 @@ print(mx.default_device())
 """
 VISION_CODE = """
 from PIL import Image
-from pilot import run
-page = Image.open(run.PILOT / "scans" / "0000-synthetic.png")
-print(" ".join(o.topCandidates_(1)[0].string() for o in run.vision_lines(page)))
+from pipeline.pages import ROOT, vision_lines
+page = Image.open(ROOT / "pilot" / "scans" / "0000-synthetic.png")
+print(" ".join(o.topCandidates_(1)[0].string() for o in vision_lines(page)))
 """
 
 

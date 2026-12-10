@@ -1,9 +1,9 @@
 """Run one OCR model over all pilot scans.
 
-    uv run pilot/run.py MODEL [--pages GLOB] [--force]
+    uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout]   # or: just run MODEL
 
 Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
-direction (Apple Vision) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
+direction (Apple Vision, pipeline/pages.py) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
 its embedded images at their own resolution, each turned upright, stacked in reading order.
 Images in pilot/masters/ (400 dpi, color) become dpi/color variants
 pilot/cache/<name>@300-gray.png etc. for the scan-settings experiment. Cached files are
@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from pipeline.pages import VisionFailed, fresh, pdf_pages, upright_image, vision_lines
 
 PILOT = Path(__file__).parent
 
@@ -80,88 +82,6 @@ CACHE = PILOT / "cache"
 VARIANT_DPI = (400, 300, 200)
 
 
-def fresh(out: Path, src: Path) -> bool:
-    return out.exists() and out.stat().st_mtime >= src.stat().st_mtime
-
-
-def image_dpi(img) -> float:
-    """Pixels per inch of a placed PDF image. pdfium's own metadata is wrong for rotated
-    images, so measure the transform: its (a, b) / (c, d) columns are the drawn width / height
-    vectors in points."""
-    w, h = img.get_px_size()
-    a, b, c, d, _, _ = img.get_matrix().get()
-    return max(w / math.hypot(a, b), h / math.hypot(c, d)) * 72
-
-
-VISION_TIMEOUT_S = 60  # a page takes ~0.15 s; the first request per machine can take ~45 s
-
-
-class VisionFailed(RuntimeError):
-    """Apple Vision returned an error. Seen on the development Mac (2026-12-10): a Neural Engine runtime error
-    (e5rtError 13) on every request, after long GPU model runs; memory was not low."""
-
-
-class VisionStuck(VisionFailed):
-    """Apple Vision didn't answer in time. Seen once: it waited forever on a Neural Engine reply."""
-
-
-def vision_lines(im, timeout: float = VISION_TIMEOUT_S) -> list[Any]:
-    """Apple Vision text lines (accurate mode, German first) as observations.
-
-    The request runs on a daemon thread so a Neural Engine hang can't block the run: after
-    `timeout` seconds the request is cancelled and VisionStuck raised. A stuck thread is left
-    behind (it can't be killed) but doesn't keep the process from exiting. A Vision error raises
-    VisionFailed: returning no lines would silently mean "no text" (upright, empty transcription)."""
-    import importlib
-    import io
-    import threading
-
-    import objc
-
-    # pyobjc generates these modules at runtime, so type checkers can't see their members: use Any
-    vision: Any = importlib.import_module("Vision")
-    foundation: Any = importlib.import_module("Foundation")
-
-    buf = io.BytesIO()
-    im.convert("RGB").save(buf, "PNG")
-    req = vision.VNRecognizeTextRequest.alloc().init()
-    req.setRecognitionLanguages_(["de-DE", "en-US"])
-    handler = vision.VNImageRequestHandler.alloc().initWithData_options_(
-        foundation.NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue())), None
-    )
-    done = threading.Event()
-    error: list[Any] = []
-
-    def perform() -> None:
-        with objc.autorelease_pool():
-            ok, err = handler.performRequests_error_([req], None)
-            if not ok:
-                error.append(str(err))
-        done.set()
-
-    threading.Thread(target=perform, daemon=True).start()
-    if not done.wait(timeout):
-        req.cancel()
-        raise VisionStuck(f"Apple Vision gave no answer within {timeout:.0f} s")
-    if error:
-        raise VisionFailed(f"Apple Vision failed: {error[0]}")
-    return list(req.results() or [])
-
-
-def upright_turns(im) -> int:
-    """Counter-clockwise quarter turns the content is rotated by (0-3), from the text direction
-    Apple Vision reports. Its accurate mode reads text in any orientation and gives each line's
-    corners, so the top-left -> top-right vector is the baseline direction. Votes are weighted
-    by line length; no text at all (pure figure) -> 0."""
-    votes = [0] * 4
-    for o in vision_lines(im):
-        tl, tr = o.topLeft(), o.topRight()  # normalized, y up
-        votes[round(math.degrees(math.atan2(tr.y - tl.y, tr.x - tl.x)) / 90) % 4] += len(
-            o.topCandidates_(1)[0].string()
-        )
-    return votes.index(max(votes))
-
-
 def read_apple_vision(scan: Path) -> tuple[str, dict[str, Any]]:
     """Plain text lines, top to bottom (input is already upright). No Markdown, no LaTeX:
     Vision can't read math, so cer_math is meaningless for it; cer_text and umlaut_words count."""
@@ -175,81 +95,6 @@ def read_apple_vision(scan: Path) -> tuple[str, dict[str, Any]]:
         "mean_line_conf": sum(conf) / len(conf) if conf else None,
         "min_line_conf": min(conf, default=None),
     }
-
-
-def upright(im):
-    turns = upright_turns(im)
-    return (im.rotate(-90 * turns, expand=True) if turns else im), turns
-
-
-def stack(pieces):
-    """Pieces top to bottom on a white page, in reading order."""
-    from PIL import Image
-
-    gap = 60
-    page = Image.new(
-        "RGB",
-        (max(p.width for p in pieces), sum(p.height for p in pieces) + gap * (len(pieces) - 1)),
-        "white",
-    )
-    y = 0
-    for p in pieces:
-        page.paste(p.convert("RGB"), (0, y))
-        y += p.height + gap
-    return page
-
-
-def pdf_pages(pdf: Path) -> list[Path]:
-    """One upright image per PDF page. Each embedded image is taken out at its own resolution
-    (no resampling), turned upright by its content and, if a page holds several, stacked in
-    reading order. Pages without images (vector PDFs) are rendered at 300 dpi."""
-    import pypdfium2 as pdfium
-    import pypdfium2.raw as pdfium_c
-
-    doc = pdfium.PdfDocument(pdf)
-    outs = [CACHE / f"{pdf.stem}-p{i + 1:03}.png" for i in range(len(doc))]
-    for page, out in zip(doc, outs, strict=True):
-        if fresh(out, pdf):
-            continue
-        imgs = [
-            o
-            for o in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE])
-            if isinstance(o, pdfium.PdfImage)
-        ]
-        # reading order: top edge first (PDF y points up), then left edge
-        imgs.sort(key=lambda o: (-round(o.get_bounds()[3] / 20), o.get_bounds()[0]))
-        # ponytail: anything drawn outside the images (vector text, stamps) is dropped when a
-        # page has images; scanned PDFs have none. Render + crop if that ever matters.
-        scale: Any = 300 / 72  # pypdfium2 annotates scale as int, but takes floats
-        pieces = [(upright(i.get_bitmap().to_pil()), image_dpi(i)) for i in imgs] or [
-            (upright(page.render(scale=scale).to_pil()), 300)
-        ]
-        dpi = round(max(d for _, d in pieces))
-        out.parent.mkdir(exist_ok=True)
-        stack([im for (im, _), _ in pieces]).save(out, dpi=(dpi, dpi))
-        print(
-            f"{out.name}: {len(imgs)} image(s), {dpi} dpi, quarter turns "
-            f"{[t for (_, t), _ in pieces]}"
-        )
-    return outs
-
-
-def upright_image(src: Path) -> Path:
-    """Upright copy of a scan in the cache (a hard link if it already is upright)."""
-    from PIL import Image
-
-    out = CACHE / f"{src.stem}.png"
-    if not fresh(out, src):
-        out.parent.mkdir(exist_ok=True)
-        out.unlink(missing_ok=True)
-        im = Image.open(src)
-        fixed, turns = upright(im)
-        if turns == 0 and src.suffix.lower() == ".png":
-            out.hardlink_to(src)
-        else:
-            fixed.save(out, dpi=im.info.get("dpi", (300, 300)))
-            print(f"{out.name}: quarter turns {turns}")
-    return out
 
 
 def variants(master: Path) -> list[Path]:
@@ -280,12 +125,12 @@ def inputs(pattern: str) -> list[Path]:
     pages = []
     for p in sorted((PILOT / "scans").glob(pattern)):
         if p.suffix.lower() == ".pdf":
-            pages += pdf_pages(p)
+            pages += pdf_pages(p, CACHE)
         elif p.suffix.lower() in IMAGE_EXT:
-            pages.append(upright_image(p))
+            pages.append(upright_image(p, CACHE))
     for p in sorted((PILOT / "masters").glob(pattern)):
         if p.suffix.lower() in IMAGE_EXT:
-            pages += variants(upright_image(p))
+            pages += variants(upright_image(p, CACHE))
     return pages
 
 
@@ -397,8 +242,7 @@ def chosen_logprob(token, logprobs) -> float | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("model", nargs="?", choices=[*MODELS, VISION])
-    ap.add_argument("--selftest", action="store_true", help="check orientation detection")
+    ap.add_argument("model", choices=[*MODELS, VISION])
     ap.add_argument(
         "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
     )
@@ -410,10 +254,6 @@ def main() -> None:
         help="detect blocks first and read each with its task prompt (output: runs/<model>+layout)",
     )
     args = ap.parse_args()
-    if args.selftest:
-        return selftest()
-    if not args.model:
-        ap.error("model is required")
     if args.layout and args.model == VISION:
         ap.error("--layout needs an MLX model")
 
@@ -523,15 +363,6 @@ def main() -> None:
             f"{scan.name}: {secs:.1f}s, {gen_tokens} tok, {meta['peak_memory_gb']} GB, "
             f"mean p={meta.get('mean_token_prob', float('nan')):.3f}"
         )
-
-
-def selftest() -> None:
-    from PIL import Image
-
-    im = Image.open(PILOT / "scans" / "0000-synthetic.png")
-    for turns in range(4):
-        assert upright_turns(im.rotate(90 * turns, expand=True)) == turns, turns
-    print("selftest ok")
 
 
 if __name__ == "__main__":

@@ -46,19 +46,19 @@ pilot/
    (Downsampling by area-averaging is close to, but not exactly, what a scanner does at lower dpi.)
 2. **Run the models** (each downloads once into `~/.cache/huggingface`):
    ```bash
-   uv run pilot/run.py paddleocr-vl
+   just run paddleocr-vl
    ```
    ```bash
-   uv run pilot/run.py glm-ocr
+   just run glm-ocr
    ```
    ```bash
-   uv run pilot/run.py qwen3-vl-4b
+   just run qwen3-vl-4b
    ```
    ```bash
-   uv run pilot/run.py apple-vision
+   just run apple-vision
    ```
    ```bash
-   uv run pilot/run.py qwen3-vl-8b
+   just run qwen3-vl-8b
    ```
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
    **Layout mode** (`--layout`, for the specialists' real mode): PP-DocLayoutV3 finds the blocks first, then
