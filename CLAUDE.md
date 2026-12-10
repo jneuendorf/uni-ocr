@@ -9,6 +9,13 @@ Runs on an Apple Silicon Mac, at least 16 GB unified memory (24 GB recommended).
 - **Never commit or push unless explicitly asked for that change.** An earlier "commit" or "push" does not
   carry over to later work. The repo is public (github.com/jneuendorf/uni-ocr): real scans, transcriptions
   and model outputs stay out of git (see `.gitignore`).
+- **No personal information in anything that can become public**: tracked files (docs, code comments, test
+  data), commit messages, branch names, PR text. That means no names, email addresses, user names or home
+  paths, no machine models or specs (state requirements instead, e.g. "at least 16 GB"), no storage locations
+  of the scans, and no content of the real notes. Check the staged diff and the message before every commit.
+- **Work on branches.** Start each piece of work on a new branch from `main` (`feat/…`, `fix/…`, `docs/…`).
+  Unpushed branch commits may be amended, squashed or rebased freely; `main` and anything pushed are never
+  rewritten. Merge into `main` (fast-forward, rebase the branch first if needed) and push only when asked.
 - **Work is only done when `just check` (ruff + ty) and `just test` (self-tests) both pass.** Run `just format`
   first if `check` reports formatting.
 
