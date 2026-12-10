@@ -1,0 +1,18 @@
+#:schema ../../course.schema.json
+# Sample course, to show the format and to try things out. Folders starting with "_" are skipped by
+# the pipeline (doctor, runs); `just check` keeps this file valid. Copy it to courses/<semester>-<name>/
+# for a real course, e.g. courses/2014ws-analysis-1/.
+
+title = "Analysis I (sample)"
+semester = "WS 2014/15"
+language = "de"
+lecturer = "Prof. Beispiel"
+masters = "../../pilot/scans"   # folder with the scans; absolute (e.g. "/Volumes/Archiv/…") or relative to this file
+default_category = "notes"      # what `just prepare` gives new scans
+
+# Every scan in `masters` and its category. `just prepare <course>` adds new scans.
+#   notes: full pipeline to Typst (anything with handwriting, also printed sheets you wrote on)
+#   pdf:   OCRmyPDF only, a searchable PDF (purely printed handouts and exercise sheets)
+[documents]
+"0000-synthetic.png" = "notes"
+"0001-multipage.pdf" = "pdf"

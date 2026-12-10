@@ -16,4 +16,5 @@ pilot/masters/*
 pilot/cache/
 
 # real courses: scans, transcriptions, your decisions
-courses/
+courses/*
+!courses/_throwaway/

@@ -1,9 +1,12 @@
 """Courses: check course.toml, list documents with their category and state, add new documents.
 
     uv run python -m pipeline.course prepare <course>   # or: just prepare <course>
+    uv run python -m pipeline.course check <course>     # only check, change nothing
     uv run python -m pipeline.course --selftest
 
-A course is a folder `courses/<name>/` with a `course.toml` (see docs/review.md, "Documents"):
+A course is a folder `courses/<name>/` with a `course.toml` (see docs/review.md, "Documents").
+Folders starting with `_` (like the sample `courses/_throwaway`) are skipped by the pipeline;
+`check` and `prepare` still work on them when named explicitly.
 
     masters = "/Volumes/Archiv/2014ws-analysis-1"   # where the scans are; relative = to course.toml
     default_category = "notes"                       # optional, for `prepare`; default "notes"
@@ -107,7 +110,11 @@ def load(course_dir: Path) -> Course:
 def all_courses() -> list[Course]:
     if not COURSES.is_dir():
         return []
-    return [load(d) for d in sorted(COURSES.iterdir()) if (d / "course.toml").is_file()]
+    return [
+        load(d)
+        for d in sorted(COURSES.iterdir())
+        if (d / "course.toml").is_file() and not d.name.startswith("_")
+    ]
 
 
 def prepare(course_dir: Path) -> Course:
@@ -222,8 +229,13 @@ def main() -> None:
     args = sys.argv[1:]
     if args == ["--selftest"]:
         return selftest()
-    if len(args) != 2 or args[0] != "prepare":
+    if len(args) != 2 or args[0] not in ("prepare", "check"):
         sys.exit(__doc__)
+    if args[0] == "check":
+        c = load(course_dir(args[1]))
+        if c.errors:
+            sys.exit(f"{c.name}: course.toml has problems:\n  " + "\n  ".join(c.errors))
+        return print(f"{c.name}: course.toml ok ({c.summary()})")
     c = prepare(course_dir(args[1]))
     if c.errors:
         sys.exit(

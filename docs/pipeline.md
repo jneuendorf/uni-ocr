@@ -35,6 +35,7 @@ uni-ocr/
   docs/                      # this
   pipeline/                  # our glue code (Python, uv)
   courses/
+    _throwaway/              # sample course.toml to copy from; "_" folders are skipped by the pipeline
     2014ws-analysis-1/
       course.toml            # title, semester, language, lecturer, masters path, model overrides,
                              # category per document (`notes` / `pdf`)

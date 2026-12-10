@@ -54,6 +54,9 @@ default_category = "notes"   # pre-filled for new documents; you confirm the lis
 `pipeline prepare <course>` adds documents it hasn't seen yet with the default category, so you only
 edit the exceptions. A course starts only when every document has a category.
 
+`courses/_throwaway/` is a commented sample to copy from. Course folders starting with `_` are skipped
+by the pipeline (doctor, runs); `just check` keeps the sample valid.
+
 **Checked before every run.** `course.toml` is a hand-edited file, so `just doctor` (before every run) and
 `pipeline prepare` check it and refuse to start a course that fails. The allowed categories are one
 constant in the pipeline code; the check reads the file with `tomllib` (stdlib), no extra dependency.

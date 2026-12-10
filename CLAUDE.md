@@ -17,3 +17,4 @@ Runs on an Apple Silicon Mac, at least 16 GB unified memory (24 GB recommended).
 `just` lists all recipes: `doctor` (smoke test, runs before `just run`), `format`, `check`, `typecheck`,
 `test`, `run <model>`, `eval`, `synthetic`, `prepare <course>` (adds new scans to `course.toml`), `clean` (runs + cache,
 asks first), `clean-models`.
+`courses/_throwaway/` is a sample course (skipped by the pipeline, validated by `just check`); real courses are git-ignored.

@@ -7,11 +7,12 @@ format:
     uv run ruff format pilot pipeline
     uv run ruff check --select I --fix pilot pipeline
 
-# Lint (ruff) and typecheck (ty)
+# Lint (ruff), typecheck (ty), and keep the sample course valid
 check:
     uv run ruff format --check pilot pipeline
     uv run ruff check pilot pipeline
     uv run ty check pilot pipeline
+    uv run python -m pipeline.course check _throwaway
 
 # Typecheck only
 typecheck:
