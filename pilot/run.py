@@ -54,6 +54,10 @@ LAYOUT_REPO = "PaddlePaddle/PP-DocLayoutV3_safetensors"
 # Minimum detection score. mlx-vlm's default 0.5 drops most handwritten blocks (they score 0.3-0.5,
 # printed ones higher): on handwritten pilot pages 0.5 found 0-3 blocks, 0.3 found nearly every line.
 LAYOUT_CONF = 0.3
+# Token cap per layout block. On the pilot pages normal blocks needed at most ~400 tokens; a block
+# that hits the cap is a repetition loop (the model repeats one line until stopped), so it's cut
+# early and flagged `hit_max_tokens` in the page's .json for review.
+BLOCK_MAX_TOKENS = 1000
 LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
     "formula": "formula",
     "table": "table",
@@ -299,7 +303,13 @@ def main() -> None:
         "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
     )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
-    ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument("--max-tokens", type=int, default=6000, help="cap per page (whole-page mode)")
+    ap.add_argument(
+        "--block-max-tokens",
+        type=int,
+        default=BLOCK_MAX_TOKENS,
+        help=f"--layout: cap per block (default {BLOCK_MAX_TOKENS}); a block hitting it is flagged",
+    )
     ap.add_argument(
         "--layout",
         action="store_true",
@@ -356,12 +366,12 @@ def main() -> None:
     proc: Any = processor
     templates: dict[str, Any] = {}
 
-    def generate(task: str, image: str) -> tuple[str, list[float], Any]:
+    def generate(task: str, image: str, max_tokens: int) -> tuple[str, list[float], Any]:
         if task not in templates:
             templates[task] = apply_chat_template(processor, model.config, task, num_images=1)
         text, lps, last = [], [], None
         for r in stream_generate(
-            model, proc, templates[task], image=image, max_tokens=args.max_tokens, temperature=0.0
+            model, proc, templates[task], image=image, max_tokens=max_tokens, temperature=0.0
         ):
             text.append(r.text)
             lp = chosen_logprob(r.token, r.logprobs)
@@ -375,7 +385,7 @@ def main() -> None:
         mx.reset_peak_memory()
         t0 = time.perf_counter()
         if layout is None:
-            out, lps, last = generate(prompt, str(scan))
+            out, lps, last = generate(prompt, str(scan), args.max_tokens)
             prompt_tokens = last.prompt_tokens if last else 0
             gen_tokens = last.generation_tokens if last else 0
             hit_max = gen_tokens >= args.max_tokens
@@ -392,18 +402,21 @@ def main() -> None:
                     continue
                 task = TASK_PROMPTS.get(args.model, {}).get(kind, prompt)
                 tb = time.perf_counter()
-                text, block_lps, last = generate(task, b["crop"])
+                text, block_lps, last = generate(task, b["crop"], args.block_max_tokens)
                 parts.append(to_markdown(kind, text))
                 lps += block_lps
                 n = last.generation_tokens if last else 0
                 prompt_tokens += last.prompt_tokens if last else 0
                 gen_tokens += n
-                hit_max |= n >= args.max_tokens
+                block_hit = n >= args.block_max_tokens
+                hit_max |= block_hit
                 blocks.append(
                     {
                         **b,
                         "task": task,
                         "seconds": round(time.perf_counter() - tb, 2),
+                        "generated_tokens": n,
+                        "hit_max_tokens": block_hit,
                         **token_prob_stats(block_lps),
                     }
                 )

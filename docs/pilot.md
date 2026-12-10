@@ -73,6 +73,9 @@ pilot/
    **Detection score** (`--layout-conf`, default 0.3): handwritten blocks score lower than printed ones, and
    the detector's own default of 0.5 dropped most of them. Another value writes to
    `runs/<model>+layout@<conf>/`, so thresholds can be compared side by side.
+   **Loops**: a model sometimes repeats one line until it's stopped. Each block is capped at
+   `--block-max-tokens` (default 1000; normal blocks needed at most ~400), and a block that hits the cap is
+   flagged `hit_max_tokens` in the page's `.json`, along with its `generated_tokens`.
    ```bash
    just run paddleocr-vl --layout
    ```
