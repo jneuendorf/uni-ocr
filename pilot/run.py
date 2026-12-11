@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from pilot.doclang import doclang_to_markdown
 from pipeline.pages import (
     BLANK_MAX_INK,
     VisionFailed,
@@ -55,6 +56,9 @@ class Model(NamedTuple):
     # > 0: no trusted MLX build exists, so the original weights are converted to MLX at this many
     # bits on first use, into pilot/models/<key>-<bits>bit (see model_path)
     convert_bits: int = 0
+    # True: the model writes DocLang (whole page, its own layout), kept as <page>.doclang and
+    # converted to Markdown by pilot/doclang.py
+    doclang: bool = False
 
 
 # OvisOCR3's own task prompts (prompts/*.txt in its repo at the pinned revision, Apache-2.0)
@@ -116,6 +120,14 @@ MODELS = {
         "Apache-2.0",
         OVIS_MARKDOWN,
         convert_bits=4,
+    ),
+    # official MLX build (bf16); reads whole pages only, layout included
+    "granite-docling": Model(
+        "ibm-granite/granite-docling-v2-500m-mlx",
+        "b0962ae8a2958cd3a77047935711409c9c8ebddd",
+        "Apache-2.0",
+        "<doclang>",
+        doclang=True,
     ),
 }
 VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
@@ -514,6 +526,8 @@ def main() -> None:
     args = ap.parse_args()
     if args.layout and args.model == VISION:
         ap.error("--layout needs an MLX model")
+    if args.layout and args.model in MODELS and MODELS[args.model].doclang:
+        ap.error(f"{args.model} finds the layout itself; run it without --layout")
     if args.layout_conf != LAYOUT_CONF and not args.layout:
         ap.error("--layout-conf needs --layout")
 
@@ -576,9 +590,23 @@ def main() -> None:
     def generate(task: str, image: str, max_tokens: int) -> tuple[str, list[float], Any]:
         if task not in templates:
             templates[task] = apply_chat_template(processor, model.config, task, num_images=1)
+        kwargs = {}
+        if spec.doclang:  # Granite-Docling's density router: more vision tokens for dense pages
+            from PIL import Image
+
+            tiles = proc.image_processor(Image.open(image), return_tensors="np")
+            kwargs["fine_route"] = model.predict_fine_route(
+                mx.array(tiles["pixel_values"]), mx.array(tiles["pixel_attention_mask"])
+            ).item()
         text, lps, last = [], [], None
         for r in stream_generate(
-            model, proc, templates[task], image=image, max_tokens=max_tokens, temperature=0.0
+            model,
+            proc,
+            templates[task],
+            image=image,
+            max_tokens=max_tokens,
+            temperature=0.0,
+            **kwargs,
         ):
             text.append(r.text)
             lp = chosen_logprob(r.token, r.logprobs)
@@ -593,11 +621,16 @@ def main() -> None:
         t0 = time.perf_counter()
         if layout is None:
             out, lps, last = generate(prompt, str(scan), args.max_tokens)
-            out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
             prompt_tokens = last.prompt_tokens if last else 0
             gen_tokens = last.generation_tokens if last else 0
             hit_max = gen_tokens >= args.max_tokens
-            extra = {"prompt": prompt}
+            extra: dict[str, Any] = {"prompt": prompt}
+            out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
+            if spec.doclang:
+                (out_dir / f"{scan.stem}.doclang").write_text(out + "\n")
+                out, valid = doclang_to_markdown(out)
+                if not valid:
+                    extra["doclang_invalid"] = True
         else:
             parts, lps, blocks = [], [], []
             prompt_tokens = gen_tokens = 0

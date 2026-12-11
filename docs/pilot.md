@@ -70,10 +70,18 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just run ovisocr3
    ```
+   ```bash
+   just run granite-docling
+   ```
    OvisOCR3 has no MLX build from a known source, so its first run converts the pinned original weights
    to 4-bit MLX into `pilot/models/` (a few minutes, once). Its own task prompts are used: Markdown for
    whole pages, plain OCR and formula recognition per block in layout mode. Its figure references
    (`<img src="images/bbox_…">`) become `[FIGURE]`.
+   Granite-Docling v2 reads whole pages only (it finds the layout itself, so no `--layout`) and writes
+   DocLang, kept as `runs/granite-docling/<page>.doclang`. IBM's `docling-core` converts it to Markdown;
+   it's in its own dependency group, which `just run` adds for this model only. Its density router picks
+   more vision tokens for dense pages. Broken DocLang (1 of 16 pilot pages) is stripped of its tags
+   instead, and the page's `.json` gets `"doclang_invalid": true`.
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
    **Blank pages** are not read: readers invent text on them (Qwen3-VL-8B wrote a whole chapter on an
    empty grid page, at 0.994 mean token probability). A page counts as blank at most 300 dark pixels,
@@ -178,15 +186,13 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - **Code blocks in layout mode**: the detector labeled the printed code as two separate `text` lines,
   not `algorithm`, so the output loses the fence and the indentation. Merging adjacent short lines with
   monospace/indent cues into one code block is a candidate fix; real pages will show how often it matters.
-- **Granite-Docling v2 500M** (Apache-2.0): the smallest candidate, so the one to test for 16 GB machines.
-  mlx-vlm runs it directly, but it outputs DocTags, not Markdown; a DocTags-to-Markdown step (e.g. from
-  `docling-core`) is needed before `eval.py` can score it.
 - Few-shot and glossary variants for Qwen3-VL ([adaptation.md](adaptation.md)).
 - Per-block confidence vs. error analysis (needs block-level truth, after the layout step).
 
 ## Disk space
 
 Model downloads (4-bit): PaddleOCR-VL 0.7 GB, GLM-OCR 1.3 GB, Qwen3-VL-4B 3.1 GB, Qwen3-VL-8B 5.8 GB, layout
-model 0.1 GB, OvisOCR3 1.7 GB (original) plus 0.6 GB converted in `pilot/models/`; about 13 GB for all of them. Each is downloaded by its first `just run`. That run checks first
+model 0.1 GB, OvisOCR3 1.7 GB (original) plus 0.6 GB converted in `pilot/models/`, Granite-Docling v2 1.1 GB
+(bf16); about 14 GB for all of them. Each is downloaded by its first `just run`. That run checks first
 whether the disk can hold the download plus 2 GB, and stops before downloading if not. `just clean-models`
 deletes downloaded models you've ruled out; delete converted ones in `pilot/models/` by hand.

@@ -27,6 +27,7 @@ MODEL_GB = {
     "mlx-community/Qwen3-VL-4B-Instruct-4bit": 3.11,
     "mlx-community/Qwen3-VL-8B-Instruct-4bit": 5.78,
     "ATH-MaaS/OvisOCR3": 1.71,  # original weights, converted to MLX on first use
+    "ibm-granite/granite-docling-v2-500m-mlx": 1.09,
     run.LAYOUT_REPO: 0.13,
 }
 MIN_RAM_GB = 16
