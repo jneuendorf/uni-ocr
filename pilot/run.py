@@ -582,15 +582,17 @@ def main() -> None:
     spec = MODELS[args.model]
     repo, revision, prompt = spec.repo, spec.revision, spec.prompt
     path, path_revision = model_path(args.model)
-    model, processor = load(path, revision=path_revision)
-    # mlx-vlm's annotations don't match its own return types, so treat these as Any
+    loaded, processor = load(path, revision=path_revision)
+    # mlx-vlm's annotations don't match its own return types and know nothing of model-specific
+    # methods (Granite-Docling's predict_fine_route), so treat these as Any
+    model: Any = loaded
     proc: Any = processor
     templates: dict[str, Any] = {}
 
     def generate(task: str, image: str, max_tokens: int) -> tuple[str, list[float], Any]:
         if task not in templates:
             templates[task] = apply_chat_template(processor, model.config, task, num_images=1)
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if spec.doclang:  # Granite-Docling's density router: more vision tokens for dense pages
             from PIL import Image
 
