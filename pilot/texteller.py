@@ -13,6 +13,7 @@ yet, and mlx-vlm doesn't support its architecture (ViT encoder + TrOCR decoder).
 """
 
 import argparse
+import importlib
 import json
 import math
 import sys
@@ -58,7 +59,8 @@ def preprocess(im: Image.Image) -> np.ndarray:
 
 class TexTeller:
     def __init__(self) -> None:
-        import torch
+        # torch is only in the texteller group: a plain import would fail `just check` without it
+        torch: Any = importlib.import_module("torch")
         from transformers import AutoTokenizer, VisionEncoderDecoderModel
 
         self.torch = torch
