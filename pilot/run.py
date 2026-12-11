@@ -52,6 +52,35 @@ class Model(NamedTuple):
     revision: str
     license: str  # of the weights, as stated on the model card
     prompt: str  # specialist models expect their own task prompt
+    # > 0: no trusted MLX build exists, so the original weights are converted to MLX at this many
+    # bits on first use, into pilot/models/<key>-<bits>bit (see model_path)
+    convert_bits: int = 0
+
+
+# OvisOCR3's own task prompts (prompts/*.txt in its repo at the pinned revision, Apache-2.0)
+OVIS_MARKDOWN = (
+    "Extract all readable content from the image in natural human reading order and output the "
+    "result as a single Markdown document. For charts or images, represent them using an HTML "
+    'image tag: <img src="images/bbox_{left}_{top}_{right}_{bottom}.jpg" />, where left, top, '
+    "right, bottom are bounding box coordinates scaled to [0, 1000). Format formulas as LaTeX. "
+    "Format tables as HTML: <table>...</table>. Transcribe all other text as standard Markdown. "
+    "Preserve the original text without translation or paraphrasing."
+)
+OVIS_PLAIN = """Read all the text in the image. Directly output the content.
+
+Rules:
+1. Preserve the original text exactly without translation, paraphrasing, correction, or completion.
+2. Follow the natural human reading order.
+3. Output plain text only. Use spaces and line breaks only to preserve text separation and reading order.
+4. Do not output Markdown, HTML, JSON, bounding boxes, category labels, explanations, or code fences."""
+OVIS_FORMULA = """Recognize and transcribe every mathematical expression in the image as LaTeX. Directly output the formula content.
+
+Rules:
+1. Preserve every visible symbol, operator, delimiter, superscript, subscript, accent, matrix row, alignment, and line break without translation, paraphrasing, correction, completion, or omission.
+2. Wrap each standalone or display expression as `$$ ... $$`.
+3. If multiple standalone expressions are visible, output one `$$ ... $$` block per expression in natural reading order, separated by a single line break.
+4. Use one decoded backslash for a LaTeX command and two decoded backslashes for a LaTeX row break. JSON serialization may escape these backslashes on disk, but the decoded target must retain valid LaTeX semantics.
+5. Output formula content only. Do not output prose, explanations, translations, Markdown code fences, HTML, document-level table markup, or JSON."""
 
 
 # key -> model. The licenses of the code around them: docs/tools.md.
@@ -79,6 +108,14 @@ MODELS = {
         "defcdea7cc7a4b0858fea563cbbce171d328e457",
         "Apache-2.0",
         PROMPT_GENERIC,
+    ),
+    # only community MLX builds of unknown origin exist, so it's converted from the original
+    "ovisocr3": Model(
+        "ATH-MaaS/OvisOCR3",
+        "5836ee09721235682afe7229595b688e7ba750bb",
+        "Apache-2.0",
+        OVIS_MARKDOWN,
+        convert_bits=4,
     ),
 }
 VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
@@ -119,6 +156,14 @@ TASK_PROMPTS = {  # the specialists' own task prompts per kind; other models use
         "formula": "Formula Recognition:",
         "table": "Table Recognition:",
         "chart": "Text Recognition:",
+    },
+    "ovisocr3": {
+        "text": OVIS_PLAIN,
+        "title": OVIS_PLAIN,
+        "code": OVIS_PLAIN,
+        "formula": OVIS_FORMULA,
+        "table": OVIS_MARKDOWN,
+        "chart": OVIS_MARKDOWN,
     },
 }
 
@@ -177,6 +222,32 @@ def inputs(pattern: str) -> list[Path]:
         if p.suffix.lower() in IMAGE_EXT:
             pages += variants(upright_image(p, CACHE))
     return pages
+
+
+def converted_dir(key: str) -> Path:
+    m = MODELS[key]
+    return PILOT / "models" / f"{key}-{m.revision[:12]}-{m.convert_bits}bit"
+
+
+def model_path(key: str) -> tuple[str, str | None]:
+    """Where mlx-vlm loads model `key` from, and the revision to ask for (None: local folder).
+
+    A model with `convert_bits` is converted from its pinned original on first use; the folder
+    name carries the revision, so bumping it converts again instead of reusing old weights.
+    """
+    m = MODELS[key]
+    if not m.convert_bits:
+        return m.repo, m.revision
+    out = converted_dir(key)
+    if not (out / "config.json").exists():
+        from mlx_vlm.convert import convert
+
+        print(f"converting {m.repo} to MLX ({m.convert_bits}-bit) into {out.relative_to(PILOT)}")
+        convert(m.repo, str(out), quantize=True, q_bits=m.convert_bits, revision=m.revision)
+    return str(out), None
+
+
+IMG_TAG = re.compile(r'<img src="images/bbox_[\d_]+\.jpg"\s*/?>')
 
 
 def layout_model():
@@ -494,8 +565,10 @@ def main() -> None:
     from mlx_vlm.prompt_utils import apply_chat_template
     from mlx_vlm.utils import load
 
-    repo, revision, _, prompt = MODELS[args.model]
-    model, processor = load(repo, revision=revision)
+    spec = MODELS[args.model]
+    repo, revision, prompt = spec.repo, spec.revision, spec.prompt
+    path, path_revision = model_path(args.model)
+    model, processor = load(path, revision=path_revision)
     # mlx-vlm's annotations don't match its own return types, so treat these as Any
     proc: Any = processor
     templates: dict[str, Any] = {}
@@ -520,6 +593,7 @@ def main() -> None:
         t0 = time.perf_counter()
         if layout is None:
             out, lps, last = generate(prompt, str(scan), args.max_tokens)
+            out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
             prompt_tokens = last.prompt_tokens if last else 0
             gen_tokens = last.generation_tokens if last else 0
             hit_max = gen_tokens >= args.max_tokens
@@ -566,6 +640,7 @@ def main() -> None:
             "model": args.model,
             "repo": repo,
             "revision": revision,
+            **({"converted_bits": spec.convert_bits} if spec.convert_bits else {}),
             "seconds": round(secs, 2),
             "prompt_tokens": prompt_tokens,
             "generated_tokens": gen_tokens,

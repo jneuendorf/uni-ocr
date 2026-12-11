@@ -54,7 +54,7 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 | **dots.ocr / dots.mocr** | ~3B | MIT-ish | ~84 olmOCR-Bench, single-model layout+content. | mlx-vlm lists DOTS OCR |
 | **olmOCR 2** (AllenAI) | 7B | Apache-2.0 | ~82 olmOCR-Bench, clean Markdown. Official runner needs a GPU, but it's Qwen-VL-based so MLX 4-bit conversion is possible. | community MLX |
 | **Chandra OCR 2** (Datalab) | ~9B | modified OpenRAIL (revenue cap, fine for personal use) | ~86 olmOCR-Bench, has a "handwritten notes" category, strong tables. | Tight at 16 GB, 4-bit only |
-| **OvisOCR3** (late 2026) | 0.8B | Apache-2.0 | High reported OmniDocBench scores. Qwen3.5 architecture, so mlx-vlm runs it. Convert it from the original weights rather than use a build from an unknown uploader. | mlx-vlm, own 4-bit conversion |
+| **OvisOCR3** (late 2026) | 0.8B | Apache-2.0 | High reported OmniDocBench scores. Qwen3.5 architecture, so mlx-vlm runs it. The pilot converts the original weights itself (first `just run ovisocr3`) rather than use a build from an unknown uploader. | mlx-vlm, own 4-bit conversion |
 | Newer (late 2026): TeleOCR, OvisOCR2 | ~1–2B | Apache-2.0 | Even higher reported OmniDocBench scores. Superseded by OvisOCR3 for the pilot. | mlx (community) |
 
 ### General VLMs (fallback / second opinion / figure-to-code)

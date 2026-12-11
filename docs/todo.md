@@ -27,8 +27,7 @@
 - [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
       scan and the `.md` side by side in Zed and fix the text. Freeze ~10 pages as holdout.
 - [ ] Run the candidates on the pilot set (`just run <model>`): PaddleOCR-VL 1.8, GLM-OCR, Qwen3-VL-4B and
-      -8B (4-bit), Apple Vision. Optional: Granite-Docling v2 (needs the `docling` CLI, outputs DocTags) and
-      a newer model (OvisOCR2/TeleOCR) if an MLX build exists. `just doctor` shows missing models and
+      -8B (4-bit), Apple Vision, OvisOCR3 (converted locally). Optional: Granite-Docling v2 (outputs DocTags). `just doctor` shows missing models and
       whether the disk has room for them.
 - [ ] Also try prompting + few-shot with your own crops on the general VLM ([adaptation.md](adaptation.md) steps 2–3).
 - [x] Eval script: CER (all/text/math/code), umlaut words, seconds, peak memory, token probability.

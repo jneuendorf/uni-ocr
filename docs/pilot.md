@@ -67,6 +67,13 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just run qwen3-vl-8b
    ```
+   ```bash
+   just run ovisocr3
+   ```
+   OvisOCR3 has no MLX build from a known source, so its first run converts the pinned original weights
+   to 4-bit MLX into `pilot/models/` (a few minutes, once). Its own task prompts are used: Markdown for
+   whole pages, plain OCR and formula recognition per block in layout mode. Its figure references
+   (`<img src="images/bbox_…">`) become `[FIGURE]`.
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
    **Blank pages** are not read: readers invent text on them (Qwen3-VL-8B wrote a whole chapter on an
    empty grid page, at 0.994 mean token probability). A page counts as blank at most 300 dark pixels,
@@ -172,6 +179,6 @@ the specialist models are meant to run on per-block crops after a layout model, 
 ## Disk space
 
 Model downloads (4-bit): PaddleOCR-VL 0.7 GB, GLM-OCR 1.3 GB, Qwen3-VL-4B 3.1 GB, Qwen3-VL-8B 5.8 GB, layout
-model 0.1 GB; about 11 GB for all of them. Each is downloaded by its first `just run`. That run checks first
+model 0.1 GB, OvisOCR3 1.7 GB (original) plus 0.6 GB converted in `pilot/models/`; about 13 GB for all of them. Each is downloaded by its first `just run`. That run checks first
 whether the disk can hold the download plus 2 GB, and stops before downloading if not. `just clean-models`
-deletes models you've ruled out.
+deletes downloaded models you've ruled out; delete converted ones in `pilot/models/` by hand.
