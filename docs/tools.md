@@ -68,7 +68,7 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 
 | Tool | Notes |
 |------|-------|
-| **TexTeller** (Apache-2.0) | Image → LaTeX, trained on 80M formulas incl. handwritten, reported SOTA on handwritten and printed formulas. ~300M (ViT encoder + TrOCR decoder). Reader C for formulas; the pilot runs the ONNX export (`onnx-community/TexTeller3-ONNX`) with onnxruntime on the CPU, no PyTorch. |
+| **TexTeller** (Apache-2.0) | Image → LaTeX, trained on 80M formulas incl. handwritten, reported SOTA on handwritten and printed formulas. ~300M (ViT encoder + TrOCR decoder). Reader C for formulas. The pilot runs it with PyTorch on the GPU (`just texteller`, own dependency group): onnxruntime has no wheels for Python 3.15 yet and mlx-vlm lacks its architecture. If it wins, porting it to MLX (ViT + TrOCR decoder) drops the PyTorch dependency. |
 | UniMERNet (Apache-2.0) | Strong printed formula recognizer, heavier. Its CDM metric compares rendered formulas instead of strings. **Fallback for TexTeller**: if TexTeller is weak on our formulas (pilot `cer_math`) or its project goes stale, UniMERNet takes over reader C for formulas. |
 | pix2tex (LaTeX-OCR) | Classic, printed only. Superseded. |
 

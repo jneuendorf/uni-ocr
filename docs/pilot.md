@@ -97,6 +97,13 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just run paddleocr-vl --layout
    ```
+   **Formula second opinion**: TexTeller re-reads the formula blocks of a layout run and writes
+   `runs/<run>+texteller/` (other blocks unchanged, the layout model's reading kept as `base_text`), so
+   `eval.py` compares `cer_math` directly. It needs PyTorch (~0.6 GB), installed only for this command,
+   and downloads the model (1.2 GB):
+   ```bash
+   just texteller paddleocr-vl+layout
+   ```
 3. **Ground truth**: for ~10 pages, copy the best model's `.md` into `pilot/truth/` and correct it by
    hand. That's much faster than typing from scratch. Format: Markdown, math as `$…$` / `$$…$$`, code in
    fenced blocks, drawings as `[FIGURE: …]` (ignored by the scorer).

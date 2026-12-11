@@ -37,6 +37,10 @@ run model *args:
     uv run python -m pilot.doctor "$@"
     uv run python -m pilot.run "$@"
 
+# Re-read a layout run's formula blocks with TexTeller, e.g. `just texteller paddleocr-vl+layout`
+texteller run *args:
+    uv run --group texteller python -m pilot.texteller "$@"
+
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:
     uv run pilot/eval.py "$@"

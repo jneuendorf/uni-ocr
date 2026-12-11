@@ -606,7 +606,7 @@ def main() -> None:
                 kind = b["kind"]
                 if kind == "figure":
                     parts.append(to_markdown(kind, ""))
-                    blocks.append({**b, "seconds": 0})
+                    blocks.append({**b, "text": "", "seconds": 0})
                     continue
                 task = TASK_PROMPTS.get(args.model, {}).get(kind, prompt)
                 tb = time.perf_counter()
@@ -621,6 +621,7 @@ def main() -> None:
                 blocks.append(
                     {
                         **b,
+                        "text": text,  # raw reading, before to_markdown
                         "task": task,
                         "seconds": round(time.perf_counter() - tb, 2),
                         "generated_tokens": n,
