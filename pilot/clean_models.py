@@ -20,7 +20,7 @@ from huggingface_hub.errors import CacheNotFound
 from pilot import run
 
 # ponytail: the pilot hasn't picked its readers yet; update when the pilot decides
-REQUIRED = {run.LAYOUT_REPO, run.MODELS["paddleocr-vl"][0]}
+REQUIRED = {run.LAYOUT_REPO, run.MODELS["paddleocr-vl"].repo}
 
 
 def ask(prompt: str) -> str | None:
@@ -73,7 +73,7 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    ours = {repo: key for key, (repo, _) in run.MODELS.items()} | {run.LAYOUT_REPO: "layout"}
+    ours = {m.repo: key for key, m in run.MODELS.items()} | {run.LAYOUT_REPO: "layout"}
     try:
         cache = scan_cache_dir()
     except CacheNotFound:  # nothing downloaded yet on this machine

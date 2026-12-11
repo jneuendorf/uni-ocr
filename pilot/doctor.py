@@ -91,7 +91,7 @@ def main() -> None:
     # the run this check is for (`just run MODEL ...` passes its arguments); none = check only
     model = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in run.MODELS else None
     needed = (
-        ({run.MODELS[model][0]} | ({run.LAYOUT_REPO} if "--layout" in sys.argv else set()))
+        {run.MODELS[model].repo} | ({run.LAYOUT_REPO} if "--layout" in sys.argv else set())
         if model
         else set()
     )
@@ -142,16 +142,16 @@ def main() -> None:
     from huggingface_hub.errors import CacheNotFound
 
     try:
-        cached = {r.repo_id for r in scan_cache_dir().repos}
+        cached = {(r.repo_id, v.commit_hash) for r in scan_cache_dir().repos for v in r.revisions}
     except CacheNotFound:  # nothing downloaded yet on this machine
         cached = set()
     download_gb = 0.0  # what this run still has to download
-    repos = {key: repo for key, (repo, _) in run.MODELS.items()} | {
-        "layout (--layout)": run.LAYOUT_REPO
+    repos = {key: (m.repo, m.revision) for key, m in run.MODELS.items()} | {
+        "layout (--layout)": (run.LAYOUT_REPO, run.LAYOUT_REVISION)
     }
-    for key, repo in repos.items():
+    for key, (repo, revision) in repos.items():
         size = MODEL_GB.get(repo, 0)
-        if repo in cached:
+        if (repo, revision) in cached:
             report("ok", f"model {key}", "downloaded")
         elif repo in needed:
             download_gb += size

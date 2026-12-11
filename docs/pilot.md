@@ -17,7 +17,7 @@ pilot/
   cache/                  # upright inputs (scans, PDF pages, master variants), rebuilt when the source changes
   truth/<page>.md         # ground truth for the same page name (Markdown, see below)
   runs/<model>/<page>.md  # model output   (written by run.py)
-  runs/<model>/<page>.json  # seconds, tokens, peak memory, token-probability stats
+  runs/<model>/<page>.json  # model revision, seconds, tokens, peak memory, token-probability stats
   run.py                  # run one model over all inputs (skips pages already done)
   eval.py                 # score all runs against truth
   synthetic/build.sh      # rebuilds the synthetic test inputs below from their .typ sources
@@ -26,6 +26,10 @@ pilot/
                           #   both sideways in opposite directions; p3 a landscape sheet with a diagram, sideways
     (0000 again)          #   at 400 dpi             -> masters/0002-master.png
 ```
+
+Each model in `MODELS` (`pilot/run.py`) is pinned to a Hugging Face commit and lists its weight
+license, so a rerun uses the same weights even if the repo changes. To test a newer upload, bump
+the revision and rerun with `--force`. Each page's `.json` records the revision it was read with.
 
 ## Steps
 

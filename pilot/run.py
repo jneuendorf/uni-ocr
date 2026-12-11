@@ -22,7 +22,7 @@ import sys
 import time
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pipeline.pages import (
     BLANK_MAX_INK,
@@ -44,22 +44,49 @@ PROMPT_GENERIC = (
     "description]. Output only the transcription."
 )
 
-# key -> (Hugging Face repo, prompt). Specialist models expect their own task prompt.
-# ponytail: whole-page prompts only; the specialists' real mode (layout model + per-block
-# crops, e.g. pp_doclayout_v3 in mlx-vlm) is the next pilot step once scans exist.
-# Granite-Docling emits DocTags, not Markdown: run it via the `docling` CLI and drop its
-# Markdown into pilot/runs/granite-docling/ instead.
+
+class Model(NamedTuple):
+    repo: str  # Hugging Face repo
+    # Pinned commit: a repo can change under its name, and runs must stay comparable.
+    # Bump it on purpose (and re-run) when a newer upload should be tested.
+    revision: str
+    license: str  # of the weights, as stated on the model card
+    prompt: str  # specialist models expect their own task prompt
+
+
+# key -> model. The licenses of the code around them: docs/tools.md.
 MODELS = {
-    "paddleocr-vl": ("mlx-community/PaddleOCR-VL-1.8-4bit", "OCR:"),
-    "glm-ocr": ("mlx-community/GLM-OCR-4bit", "Text Recognition:"),
-    "qwen3-vl-4b": ("mlx-community/Qwen3-VL-4B-Instruct-4bit", PROMPT_GENERIC),
-    "qwen3-vl-8b": ("mlx-community/Qwen3-VL-8B-Instruct-4bit", PROMPT_GENERIC),
+    "paddleocr-vl": Model(
+        "mlx-community/PaddleOCR-VL-1.8-4bit",
+        "295df1ae23f3cc1a4a92b87b0faca592713a2620",
+        "Apache-2.0",
+        "OCR:",
+    ),
+    "glm-ocr": Model(
+        "mlx-community/GLM-OCR-4bit",
+        "97f587506984cc92fa69b2694b4128e53db6b081",
+        "MIT",
+        "Text Recognition:",
+    ),
+    "qwen3-vl-4b": Model(
+        "mlx-community/Qwen3-VL-4B-Instruct-4bit",
+        "2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b",
+        "Apache-2.0",
+        PROMPT_GENERIC,
+    ),
+    "qwen3-vl-8b": Model(
+        "mlx-community/Qwen3-VL-8B-Instruct-4bit",
+        "defcdea7cc7a4b0858fea563cbbce171d328e457",
+        "Apache-2.0",
+        PROMPT_GENERIC,
+    ),
 }
 VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
 
 # --layout: PP-DocLayoutV3 finds the blocks, each block is read with the task prompt for its kind.
 # mlx-vlm converts this raw checkpoint while loading, so no conversion step is needed.
 LAYOUT_REPO = "PaddlePaddle/PP-DocLayoutV3_safetensors"
+LAYOUT_REVISION = "e4f489dc536556fc1be02b973ba06756e0d4a2ac"  # Apache-2.0
 # Minimum detection score. mlx-vlm's default 0.5 drops most handwritten blocks (they score 0.3-0.5,
 # printed ones higher): on handwritten pilot pages 0.5 found 0-3 blocks, 0.3 found nearly every line.
 LAYOUT_CONF = 0.3
@@ -158,7 +185,7 @@ def layout_model():
     from huggingface_hub import snapshot_download
     from mlx_vlm.utils import load_model
 
-    model: Any = load_model(_P(snapshot_download(LAYOUT_REPO)))
+    model: Any = load_model(_P(snapshot_download(LAYOUT_REPO, revision=LAYOUT_REVISION)))
     model.eval()
     return model
 
@@ -467,8 +494,8 @@ def main() -> None:
     from mlx_vlm.prompt_utils import apply_chat_template
     from mlx_vlm.utils import load
 
-    repo, prompt = MODELS[args.model]
-    model, processor = load(repo)
+    repo, revision, _, prompt = MODELS[args.model]
+    model, processor = load(repo, revision=revision)
     # mlx-vlm's annotations don't match its own return types, so treat these as Any
     proc: Any = processor
     templates: dict[str, Any] = {}
@@ -528,11 +555,17 @@ def main() -> None:
                     }
                 )
             out = "\n\n".join(parts)
-            extra = {"layout": LAYOUT_REPO, "layout_conf": args.layout_conf, "blocks": blocks}
+            extra = {
+                "layout": LAYOUT_REPO,
+                "layout_revision": LAYOUT_REVISION,
+                "layout_conf": args.layout_conf,
+                "blocks": blocks,
+            }
         secs = time.perf_counter() - t0
         meta = {
             "model": args.model,
             "repo": repo,
+            "revision": revision,
             "seconds": round(secs, 2),
             "prompt_tokens": prompt_tokens,
             "generated_tokens": gen_tokens,
