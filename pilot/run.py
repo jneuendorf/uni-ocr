@@ -1,6 +1,7 @@
 """Run one OCR model over all pilot scans.
 
-    uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout]   # or: just run MODEL
+    uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout [--layout-conf C]]   # or: just run MODEL
+    uv run python -m pilot.run --selftest   # OTSL and HTML table conversion
 
 Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
 direction (Apple Vision, pipeline/pages.py) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
@@ -16,12 +17,23 @@ peak memory, token-probability stats). Pages that already have output are skippe
 import argparse
 import json
 import math
+import re
 import sys
 import time
+from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from pipeline.pages import VisionFailed, fresh, pdf_pages, upright_image, vision_lines
+from pilot.doclang import doclang_to_markdown
+from pipeline.pages import (
+    BLANK_MAX_INK,
+    VisionFailed,
+    fresh,
+    ink_pixels,
+    pdf_pages,
+    upright_image,
+    vision_lines,
+)
 
 PILOT = Path(__file__).parent
 
@@ -33,22 +45,104 @@ PROMPT_GENERIC = (
     "description]. Output only the transcription."
 )
 
-# key -> (Hugging Face repo, prompt). Specialist models expect their own task prompt.
-# ponytail: whole-page prompts only; the specialists' real mode (layout model + per-block
-# crops, e.g. pp_doclayout_v3 in mlx-vlm) is the next pilot step once scans exist.
-# Granite-Docling emits DocTags, not Markdown: run it via the `docling` CLI and drop its
-# Markdown into pilot/runs/granite-docling/ instead.
+
+class Model(NamedTuple):
+    repo: str  # Hugging Face repo
+    # Pinned commit: a repo can change under its name, and runs must stay comparable.
+    # Bump it on purpose (and re-run) when a newer upload should be tested.
+    revision: str
+    license: str  # of the weights, as stated on the model card
+    prompt: str  # specialist models expect their own task prompt
+    # > 0: no trusted MLX build exists, so the original weights are converted to MLX at this many
+    # bits on first use, into pilot/models/<key>-<bits>bit (see model_path)
+    convert_bits: int = 0
+    # True: the model writes DocLang (whole page, its own layout), kept as <page>.doclang and
+    # converted to Markdown by pilot/doclang.py
+    doclang: bool = False
+
+
+# OvisOCR3's own task prompts (prompts/*.txt in its repo at the pinned revision, Apache-2.0)
+OVIS_MARKDOWN = (
+    "Extract all readable content from the image in natural human reading order and output the "
+    "result as a single Markdown document. For charts or images, represent them using an HTML "
+    'image tag: <img src="images/bbox_{left}_{top}_{right}_{bottom}.jpg" />, where left, top, '
+    "right, bottom are bounding box coordinates scaled to [0, 1000). Format formulas as LaTeX. "
+    "Format tables as HTML: <table>...</table>. Transcribe all other text as standard Markdown. "
+    "Preserve the original text without translation or paraphrasing."
+)
+OVIS_PLAIN = """Read all the text in the image. Directly output the content.
+
+Rules:
+1. Preserve the original text exactly without translation, paraphrasing, correction, or completion.
+2. Follow the natural human reading order.
+3. Output plain text only. Use spaces and line breaks only to preserve text separation and reading order.
+4. Do not output Markdown, HTML, JSON, bounding boxes, category labels, explanations, or code fences."""
+OVIS_FORMULA = """Recognize and transcribe every mathematical expression in the image as LaTeX. Directly output the formula content.
+
+Rules:
+1. Preserve every visible symbol, operator, delimiter, superscript, subscript, accent, matrix row, alignment, and line break without translation, paraphrasing, correction, completion, or omission.
+2. Wrap each standalone or display expression as `$$ ... $$`.
+3. If multiple standalone expressions are visible, output one `$$ ... $$` block per expression in natural reading order, separated by a single line break.
+4. Use one decoded backslash for a LaTeX command and two decoded backslashes for a LaTeX row break. JSON serialization may escape these backslashes on disk, but the decoded target must retain valid LaTeX semantics.
+5. Output formula content only. Do not output prose, explanations, translations, Markdown code fences, HTML, document-level table markup, or JSON."""
+
+
+# key -> model. The licenses of the code around them: docs/tools.md.
 MODELS = {
-    "paddleocr-vl": ("mlx-community/PaddleOCR-VL-1.8-4bit", "OCR:"),
-    "glm-ocr": ("mlx-community/GLM-OCR-4bit", "Text Recognition:"),
-    "qwen3-vl-4b": ("mlx-community/Qwen3-VL-4B-Instruct-4bit", PROMPT_GENERIC),
-    "qwen3-vl-8b": ("mlx-community/Qwen3-VL-8B-Instruct-4bit", PROMPT_GENERIC),
+    "paddleocr-vl": Model(
+        "mlx-community/PaddleOCR-VL-1.8-4bit",
+        "295df1ae23f3cc1a4a92b87b0faca592713a2620",
+        "Apache-2.0",
+        "OCR:",
+    ),
+    "glm-ocr": Model(
+        "mlx-community/GLM-OCR-4bit",
+        "97f587506984cc92fa69b2694b4128e53db6b081",
+        "MIT",
+        "Text Recognition:",
+    ),
+    "qwen3-vl-4b": Model(
+        "mlx-community/Qwen3-VL-4B-Instruct-4bit",
+        "2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b",
+        "Apache-2.0",
+        PROMPT_GENERIC,
+    ),
+    "qwen3-vl-8b": Model(
+        "mlx-community/Qwen3-VL-8B-Instruct-4bit",
+        "defcdea7cc7a4b0858fea563cbbce171d328e457",
+        "Apache-2.0",
+        PROMPT_GENERIC,
+    ),
+    # only community MLX builds of unknown origin exist, so it's converted from the original
+    "ovisocr3": Model(
+        "ATH-MaaS/OvisOCR3",
+        "5836ee09721235682afe7229595b688e7ba750bb",
+        "Apache-2.0",
+        OVIS_MARKDOWN,
+        convert_bits=4,
+    ),
+    # official MLX build (bf16); reads whole pages only, layout included
+    "granite-docling": Model(
+        "ibm-granite/granite-docling-v2-500m-mlx",
+        "b0962ae8a2958cd3a77047935711409c9c8ebddd",
+        "Apache-2.0",
+        "<doclang>",
+        doclang=True,
+    ),
 }
 VISION = "apple-vision"  # macOS text recognizer (reader C for text), not an MLX model
 
 # --layout: PP-DocLayoutV3 finds the blocks, each block is read with the task prompt for its kind.
 # mlx-vlm converts this raw checkpoint while loading, so no conversion step is needed.
 LAYOUT_REPO = "PaddlePaddle/PP-DocLayoutV3_safetensors"
+LAYOUT_REVISION = "e4f489dc536556fc1be02b973ba06756e0d4a2ac"  # Apache-2.0
+# Minimum detection score. mlx-vlm's default 0.5 drops most handwritten blocks (they score 0.3-0.5,
+# printed ones higher): on handwritten pilot pages 0.5 found 0-3 blocks, 0.3 found nearly every line.
+LAYOUT_CONF = 0.3
+# Token cap per layout block. On the pilot pages normal blocks needed at most ~400 tokens; a block
+# that hits the cap is a repetition loop (the model repeats one line until stopped), so it's cut
+# early and flagged `hit_max_tokens` in the page's .json for review.
+BLOCK_MAX_TOKENS = 1000
 LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
     "formula": "formula",
     "table": "table",
@@ -74,6 +168,14 @@ TASK_PROMPTS = {  # the specialists' own task prompts per kind; other models use
         "formula": "Formula Recognition:",
         "table": "Table Recognition:",
         "chart": "Text Recognition:",
+    },
+    "ovisocr3": {
+        "text": OVIS_PLAIN,
+        "title": OVIS_PLAIN,
+        "code": OVIS_PLAIN,
+        "formula": OVIS_FORMULA,
+        "table": OVIS_MARKDOWN,
+        "chart": OVIS_MARKDOWN,
     },
 }
 
@@ -134,13 +236,39 @@ def inputs(pattern: str) -> list[Path]:
     return pages
 
 
+def converted_dir(key: str) -> Path:
+    m = MODELS[key]
+    return PILOT / "models" / f"{key}-{m.revision[:12]}-{m.convert_bits}bit"
+
+
+def model_path(key: str) -> tuple[str, str | None]:
+    """Where mlx-vlm loads model `key` from, and the revision to ask for (None: local folder).
+
+    A model with `convert_bits` is converted from its pinned original on first use; the folder
+    name carries the revision, so bumping it converts again instead of reusing old weights.
+    """
+    m = MODELS[key]
+    if not m.convert_bits:
+        return m.repo, m.revision
+    out = converted_dir(key)
+    if not (out / "config.json").exists():
+        from mlx_vlm.convert import convert
+
+        print(f"converting {m.repo} to MLX ({m.convert_bits}-bit) into {out.relative_to(PILOT)}")
+        convert(m.repo, str(out), quantize=True, q_bits=m.convert_bits, revision=m.revision)
+    return str(out), None
+
+
+IMG_TAG = re.compile(r'<img src="images/bbox_[\d_]+\.jpg"\s*/?>')
+
+
 def layout_model():
     from pathlib import Path as _P
 
     from huggingface_hub import snapshot_download
     from mlx_vlm.utils import load_model
 
-    model: Any = load_model(_P(snapshot_download(LAYOUT_REPO)))
+    model: Any = load_model(_P(snapshot_download(LAYOUT_REPO, revision=LAYOUT_REVISION)))
     model.eval()
     return model
 
@@ -153,18 +281,21 @@ def contained(inner: list[float], outer: list[float]) -> float:
     return max(h, 0) * max(w, 0) / area if area > 0 else 0.0
 
 
-def page_blocks(scan: Path, model) -> list[dict[str, Any]]:
+def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
     """Layout blocks of a page in reading order, cached as cache/<page>.layout.json, plus a box
     overlay cache/<page>.layout.png for a visual check and one crop per block in cache/<page>/.
     Boxes lying mostly (>= 80%) inside a bigger box are dropped: the detector reports inline
-    formulas as separate boxes inside their paragraph, and they must not be read twice."""
+    formulas as separate boxes inside their paragraph, and they must not be read twice.
+    The cache is redone when the scan changed or it was made with another `conf`."""
     from PIL import Image, ImageDraw
 
     cache = CACHE / f"{scan.stem}.layout.json"
     if fresh(cache, scan):
-        return json.loads(cache.read_text())
+        cached = json.loads(cache.read_text())
+        if isinstance(cached, dict) and cached.get("conf") == conf:
+            return cached["blocks"]
     im = Image.open(scan).convert("RGB")
-    found = sorted(model.detect(im), key=lambda b: -area(b["bbox"]))
+    found = sorted(model.detect(im, conf=conf), key=lambda b: -area(b["bbox"]))
     blocks = [
         b
         for i, b in enumerate(found)
@@ -192,7 +323,7 @@ def page_blocks(scan: Path, model) -> list[dict[str, Any]]:
         draw.rectangle(box, outline="red", width=3)
         draw.text((box[0] + 4, box[1] + 2), f"{n} {b['label']} {b['score']:.2f}", fill="red")
     overlay.save(CACHE / f"{scan.stem}.layout.png")
-    cache.write_text(json.dumps(blocks, indent=2) + "\n")
+    cache.write_text(json.dumps({"conf": conf, "blocks": blocks}, indent=2) + "\n")
     print(f"{scan.name}: {len(blocks)} blocks ({len(found) - len(blocks)} nested dropped)")
     return blocks
 
@@ -201,11 +332,105 @@ def area(b: list[float]) -> float:
     return (b[2] - b[0]) * (b[3] - b[1])
 
 
+OTSL_CELL = re.compile(r"<(fcel|ecel|lcel|ucel|xcel)>")
+
+
+def otsl_to_markdown(otsl: str) -> str:
+    """A table in OTSL (PaddleOCR-VL's `Table Recognition:` output) as a Markdown table.
+    Rows end with <nl>; each cell starts with a tag: fcel = filled, ecel = empty, and lcel/ucel/xcel
+    = merged with the cell left / above / both. Markdown can't merge cells, so merged ones stay empty.
+    The first row becomes the header."""
+    rows = []
+    for line in otsl.split("<nl>"):
+        parts = OTSL_CELL.split(line)  # [before, tag, content, tag, content, ...]
+        cells = [
+            (content.strip() if tag == "fcel" else "").replace("|", "\\|")
+            for tag, content in zip(parts[1::2], parts[2::2], strict=True)
+        ]
+        if cells:
+            rows.append(cells)
+    return markdown_table(rows) if rows else otsl.strip()
+
+
+def markdown_table(rows: list[list[str]]) -> str:
+    """Rows of cell texts as a Markdown table; the first row is the header, short rows are padded."""
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    lines = ["| " + " | ".join(r) + " |" for r in rows]
+    lines.insert(1, "|" + " --- |" * width)
+    return "\n".join(lines)
+
+
+HTML_TABLE = re.compile(r"<table\b.*?</table>", re.DOTALL | re.IGNORECASE)
+
+
+class _HTMLTable(HTMLParser):
+    """Collects the cells of one HTML table. Spanned cells repeat as empty cells, like OTSL's."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self.below: dict[int, int] = {}  # column -> rows still covered by a rowspan from above
+        self.cell: list[str] | None = None
+        self.colspan = 1
+
+    def _skip_covered(self) -> None:
+        row = self.rows[-1]
+        while self.below.get(len(row), 0) > 0:
+            self.below[len(row)] -= 1
+            row.append("")
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        if tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th"):
+            if not self.rows:
+                self.rows.append([])
+            self._skip_covered()
+            self.cell = []
+            self.colspan = int(a.get("colspan") or 1)
+            rowspan = int(a.get("rowspan") or 1)
+            for c in range(len(self.rows[-1]), len(self.rows[-1]) + self.colspan):
+                if rowspan > 1:
+                    self.below[c] = rowspan - 1
+        elif tag == "br" and self.cell is not None:
+            self.cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th") and self.cell is not None:
+            text = " ".join("".join(self.cell).split()).replace("|", "\\|")
+            self.rows[-1] += [text] + [""] * (self.colspan - 1)
+            self.cell = None
+        elif tag == "tr" and self.rows:
+            self._skip_covered()
+
+    def handle_data(self, data: str) -> None:
+        if self.cell is not None:
+            self.cell.append(data)
+
+
+def html_tables_to_markdown(text: str) -> str:
+    """Each HTML table in `text` (GLM-OCR's `Table Recognition:` output) as a Markdown table."""
+
+    def convert(m: re.Match[str]) -> str:
+        p = _HTMLTable()
+        p.feed(m.group(0))
+        rows = [r for r in p.rows if r]
+        return markdown_table(rows) if rows else m.group(0)
+
+    return HTML_TABLE.sub(convert, text)
+
+
 def to_markdown(kind: str, text: str) -> str:
     """One block's reading as Markdown, so pages assemble like the whole-page outputs."""
     text = text.strip()
     if kind == "figure":
         return "[FIGURE]"
+    if kind == "table" and OTSL_CELL.search(text):
+        return otsl_to_markdown(text)
+    if kind == "table" and HTML_TABLE.search(text):
+        return html_tables_to_markdown(text)
     if kind == "title":
         return "# " + text.lstrip("# ")
     if kind == "code":
@@ -236,37 +461,105 @@ def chosen_logprob(token, logprobs) -> float | None:
         return None
     try:  # full-vocabulary vector: pick the sampled token
         return float(logprobs[token].item()) if logprobs.size > 1 else float(logprobs.item())
-    except (AttributeError, TypeError, IndexError):
+    except AttributeError, TypeError, IndexError:
         return None
 
 
+def selftest() -> None:
+    otsl = "<fcel>a<fcel>b|c<nl><fcel>$x$<ecel><nl><fcel>long<lcel><nl><ucel><fcel>z<nl>"
+    want = """\
+| a | b\\|c |
+| --- | --- |
+| $x$ |  |
+| long |  |
+|  | z |"""
+    assert otsl_to_markdown(otsl) == want, otsl_to_markdown(otsl)
+    html = (
+        '<table class="t"><thead><tr><th>a</th><th colspan="2">b|c</th></tr></thead>'
+        '<tbody><tr><td rowspan="2">x &amp; y</td><td>1</td><td>2<br>3</td></tr>'
+        "<tr><td>4</td><td>5</td></tr></tbody></table>"
+    )
+    want = """\
+| a | b\\|c |  |
+| --- | --- | --- |
+| x & y | 1 | 2 3 |
+|  | 4 | 5 |"""
+    assert to_markdown("table", "Text\n" + html) == "Text\n" + want, to_markdown("table", html)
+    assert to_markdown("table", "| a |\n|---|") == "| a |\n|---|"  # Markdown passes through
+    assert to_markdown("text", "<fcel>x") == "<fcel>x"  # only tables are converted
+    print("selftest ok")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--selftest"]:
+        return selftest()
     ap = argparse.ArgumentParser()
     ap.add_argument("model", choices=[*MODELS, VISION])
     ap.add_argument(
         "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
     )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
-    ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument(
+        "--read-blank",
+        action="store_true",
+        help=f"also read pages with at most {BLANK_MAX_INK} ink pixels (otherwise: empty output)",
+    )
+    ap.add_argument("--max-tokens", type=int, default=6000, help="cap per page (whole-page mode)")
+    ap.add_argument(
+        "--block-max-tokens",
+        type=int,
+        default=BLOCK_MAX_TOKENS,
+        help=f"--layout: cap per block (default {BLOCK_MAX_TOKENS}); a block hitting it is flagged",
+    )
     ap.add_argument(
         "--layout",
         action="store_true",
         help="detect blocks first and read each with its task prompt (output: runs/<model>+layout)",
     )
+    ap.add_argument(
+        "--layout-conf",
+        type=float,
+        default=LAYOUT_CONF,
+        help=f"--layout: minimum detection score (default {LAYOUT_CONF}); "
+        "another value writes to runs/<model>+layout@<conf>",
+    )
     args = ap.parse_args()
     if args.layout and args.model == VISION:
         ap.error("--layout needs an MLX model")
+    if args.layout and args.model in MODELS and MODELS[args.model].doclang:
+        ap.error(f"{args.model} finds the layout itself; run it without --layout")
+    if args.layout_conf != LAYOUT_CONF and not args.layout:
+        ap.error("--layout-conf needs --layout")
 
     try:
         scans = inputs(args.pages)
     except VisionFailed as e:  # cached inputs and finished pages are kept, so a rerun resumes
         sys.exit(f"{e}. Rerun to continue; if it repeats, restart the Mac (Neural Engine service).")
-    out_dir = PILOT / "runs" / (args.model + ("+layout" if args.layout else ""))
+    mode = ""
+    if args.layout:
+        mode = "+layout" + ("" if args.layout_conf == LAYOUT_CONF else f"@{args.layout_conf:g}")
+    out_dir = PILOT / "runs" / (args.model + mode)
     out_dir.mkdir(parents=True, exist_ok=True)
     todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
     if not todo:
         print(f"nothing to do ({len(scans)} scans, all done for {args.model})")
         return
+    if not args.read_blank:
+        from PIL import Image
+
+        unread = []
+        for scan in todo:
+            ink = ink_pixels(Image.open(scan))
+            if ink > BLANK_MAX_INK:
+                unread.append(scan)
+                continue
+            meta = {"model": args.model, "seconds": 0, "blank": True, "ink_pixels": ink}
+            (out_dir / f"{scan.stem}.md").write_text("")
+            (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
+            print(f"{scan.name}: blank ({ink} ink pixels), not read")
+        todo = unread
+        if not todo:
+            return
 
     if args.model == VISION:
         for scan in todo:
@@ -286,18 +579,36 @@ def main() -> None:
     from mlx_vlm.prompt_utils import apply_chat_template
     from mlx_vlm.utils import load
 
-    repo, prompt = MODELS[args.model]
-    model, processor = load(repo)
-    # mlx-vlm's annotations don't match its own return types, so treat these as Any
+    spec = MODELS[args.model]
+    repo, revision, prompt = spec.repo, spec.revision, spec.prompt
+    path, path_revision = model_path(args.model)
+    loaded, processor = load(path, revision=path_revision)
+    # mlx-vlm's annotations don't match its own return types and know nothing of model-specific
+    # methods (Granite-Docling's predict_fine_route), so treat these as Any
+    model: Any = loaded
     proc: Any = processor
     templates: dict[str, Any] = {}
 
-    def generate(task: str, image: str) -> tuple[str, list[float], Any]:
+    def generate(task: str, image: str, max_tokens: int) -> tuple[str, list[float], Any]:
         if task not in templates:
             templates[task] = apply_chat_template(processor, model.config, task, num_images=1)
+        kwargs: dict[str, Any] = {}
+        if spec.doclang:  # Granite-Docling's density router: more vision tokens for dense pages
+            from PIL import Image
+
+            tiles = proc.image_processor(Image.open(image), return_tensors="np")
+            kwargs["fine_route"] = model.predict_fine_route(
+                mx.array(tiles["pixel_values"]), mx.array(tiles["pixel_attention_mask"])
+            ).item()
         text, lps, last = [], [], None
         for r in stream_generate(
-            model, proc, templates[task], image=image, max_tokens=args.max_tokens, temperature=0.0
+            model,
+            proc,
+            templates[task],
+            image=image,
+            max_tokens=max_tokens,
+            temperature=0.0,
+            **kwargs,
         ):
             text.append(r.text)
             lp = chosen_logprob(r.token, r.logprobs)
@@ -311,44 +622,61 @@ def main() -> None:
         mx.reset_peak_memory()
         t0 = time.perf_counter()
         if layout is None:
-            out, lps, last = generate(prompt, str(scan))
+            out, lps, last = generate(prompt, str(scan), args.max_tokens)
             prompt_tokens = last.prompt_tokens if last else 0
             gen_tokens = last.generation_tokens if last else 0
             hit_max = gen_tokens >= args.max_tokens
-            extra = {"prompt": prompt}
+            extra: dict[str, Any] = {"prompt": prompt}
+            out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
+            if spec.doclang:
+                (out_dir / f"{scan.stem}.doclang").write_text(out + "\n")
+                out, valid = doclang_to_markdown(out)
+                if not valid:
+                    extra["doclang_invalid"] = True
         else:
             parts, lps, blocks = [], [], []
             prompt_tokens = gen_tokens = 0
             hit_max = False
-            for b in page_blocks(scan, layout):
+            for b in page_blocks(scan, layout, args.layout_conf):
                 kind = b["kind"]
                 if kind == "figure":
                     parts.append(to_markdown(kind, ""))
-                    blocks.append({**b, "seconds": 0})
+                    blocks.append({**b, "text": "", "seconds": 0})
                     continue
                 task = TASK_PROMPTS.get(args.model, {}).get(kind, prompt)
                 tb = time.perf_counter()
-                text, block_lps, last = generate(task, b["crop"])
+                text, block_lps, last = generate(task, b["crop"], args.block_max_tokens)
                 parts.append(to_markdown(kind, text))
                 lps += block_lps
                 n = last.generation_tokens if last else 0
                 prompt_tokens += last.prompt_tokens if last else 0
                 gen_tokens += n
-                hit_max |= n >= args.max_tokens
+                block_hit = n >= args.block_max_tokens
+                hit_max |= block_hit
                 blocks.append(
                     {
                         **b,
+                        "text": text,  # raw reading, before to_markdown
                         "task": task,
                         "seconds": round(time.perf_counter() - tb, 2),
+                        "generated_tokens": n,
+                        "hit_max_tokens": block_hit,
                         **token_prob_stats(block_lps),
                     }
                 )
             out = "\n\n".join(parts)
-            extra = {"layout": LAYOUT_REPO, "blocks": blocks}
+            extra = {
+                "layout": LAYOUT_REPO,
+                "layout_revision": LAYOUT_REVISION,
+                "layout_conf": args.layout_conf,
+                "blocks": blocks,
+            }
         secs = time.perf_counter() - t0
         meta = {
             "model": args.model,
             "repo": repo,
+            "revision": revision,
+            **({"converted_bits": spec.convert_bits} if spec.convert_bits else {}),
             "seconds": round(secs, 2),
             "prompt_tokens": prompt_tokens,
             "generated_tokens": gen_tokens,

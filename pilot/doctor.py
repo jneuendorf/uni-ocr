@@ -26,6 +26,8 @@ MODEL_GB = {
     "mlx-community/GLM-OCR-4bit": 1.25,
     "mlx-community/Qwen3-VL-4B-Instruct-4bit": 3.11,
     "mlx-community/Qwen3-VL-8B-Instruct-4bit": 5.78,
+    "ATH-MaaS/OvisOCR3": 1.71,  # original weights, converted to MLX on first use
+    "ibm-granite/granite-docling-v2-500m-mlx": 1.09,
     run.LAYOUT_REPO: 0.13,
 }
 MIN_RAM_GB = 16
@@ -91,7 +93,7 @@ def main() -> None:
     # the run this check is for (`just run MODEL ...` passes its arguments); none = check only
     model = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in run.MODELS else None
     needed = (
-        ({run.MODELS[model][0]} | ({run.LAYOUT_REPO} if "--layout" in sys.argv else set()))
+        {run.MODELS[model].repo} | ({run.LAYOUT_REPO} if "--layout" in sys.argv else set())
         if model
         else set()
     )
@@ -139,15 +141,22 @@ def main() -> None:
 
     # models and disk
     from huggingface_hub import scan_cache_dir
+    from huggingface_hub.errors import CacheNotFound
 
-    cached = {r.repo_id for r in scan_cache_dir().repos}
+    try:
+        cached = {(r.repo_id, v.commit_hash) for r in scan_cache_dir().repos for v in r.revisions}
+    except CacheNotFound:  # nothing downloaded yet on this machine
+        cached = set()
     download_gb = 0.0  # what this run still has to download
-    repos = {key: repo for key, (repo, _) in run.MODELS.items()} | {
-        "layout (--layout)": run.LAYOUT_REPO
+    repos = {key: (m.repo, m.revision) for key, m in run.MODELS.items()} | {
+        "layout (--layout)": (run.LAYOUT_REPO, run.LAYOUT_REVISION)
     }
-    for key, repo in repos.items():
+    for key, (repo, revision) in repos.items():
         size = MODEL_GB.get(repo, 0)
-        if repo in cached:
+        converted = key in run.MODELS and run.MODELS[key].convert_bits
+        if converted and (run.converted_dir(key) / "config.json").exists():
+            report("ok", f"model {key}", "converted")
+        elif (repo, revision) in cached:
             report("ok", f"model {key}", "downloaded")
         elif repo in needed:
             download_gb += size

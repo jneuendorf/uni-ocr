@@ -14,6 +14,7 @@ pilot/masters/*
 !pilot/masters/0002-master.png
 !pilot/truth/0002-master.md
 pilot/cache/
+pilot/models/
 
 # real courses: scans, transcriptions, your decisions
 courses/*
