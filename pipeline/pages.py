@@ -1,6 +1,6 @@
-"""Pages out of scans: Apple Vision text lines, upright detection, PDF image extraction.
+"""Pages out of scans: Apple Vision text lines, upright detection, PDF image extraction, blank pages.
 
-    uv run python -m pipeline.pages --selftest      # orientation detection on the synthetic page
+    uv run python -m pipeline.pages --selftest      # orientation and blank-page detection
 
 Used by the pilot (pilot/run.py) and `just doctor`; the pipeline's preparation step builds on it.
 Output images go into a cache folder the caller chooses and are reused until the source changes.
@@ -13,6 +13,12 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 VISION_TIMEOUT_S = 60  # a page takes ~0.15 s; the first request per machine can take ~45 s
+# Blank pages: readers invent text on them (Qwen3-VL wrote a whole chapter), so they aren't read.
+INK_WIDTH = 1000  # pages are measured at this width, so counts don't depend on the dpi
+INK_DELTA = (
+    60  # ink = this much darker than the local paper; grid lines and show-through are fainter
+)
+BLANK_MAX_INK = 300  # pilot: a blank grid page had 83 ink pixels, a sketch with a caption 2000
 
 
 def fresh(out: Path, src: Path) -> bool:
@@ -169,12 +175,47 @@ def upright_image(src: Path, cache: Path) -> Path:
     return out
 
 
+def ink_pixels(im) -> int:
+    """Dark pixels on a page scaled to INK_WIDTH, without the outer 5 % (scanner edges, punch holes)
+    and without rows or columns that are ink across 30 % of the page (printed ruling, dark grids).
+    Dark means INK_DELTA below the paper around it, so shading and faint show-through don't count."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    g = im.convert("L")
+    g = g.resize((INK_WIDTH, round(g.height * INK_WIDTH / g.width)), Image.Resampling.BOX)
+    paper = np.asarray(g.filter(ImageFilter.MedianFilter(31)), dtype=np.int16)
+    ink = paper - np.asarray(g, dtype=np.int16) > INK_DELTA
+    h, w = ink.shape
+    ink = ink[h // 20 : h - h // 20, w // 20 : w - w // 20]
+    ink[ink.mean(axis=1) > 0.3, :] = False
+    ink[:, ink.mean(axis=0) > 0.3] = False
+    return int(ink.sum())
+
+
+def is_blank(im) -> bool:
+    return ink_pixels(im) <= BLANK_MAX_INK
+
+
 def selftest() -> None:
-    from PIL import Image
+    from PIL import Image, ImageDraw
 
     im = Image.open(ROOT / "pilot" / "scans" / "0000-synthetic.png")
     for turns in range(4):
         assert upright_turns(im.rotate(90 * turns, expand=True)) == turns, turns
+    assert not is_blank(im)
+    grid = Image.new("L", (2480, 3508), 250)  # A4 at 300 dpi: faint grid, dark ruling, punch holes
+    d = ImageDraw.Draw(grid)
+    for x in range(0, 2480, 59):
+        d.line([(x, 0), (x, 3508)], fill=200, width=3)
+    for y in range(0, 3508, 59):
+        d.line([(0, y), (2480, y)], fill=200, width=3)
+    d.line([(300, 0), (300, 3508)], fill=40, width=4)
+    for y in (500, 1400, 2100, 3000):
+        d.ellipse([(2380, y), (2460, y + 80)], fill=0)
+    assert is_blank(grid), ink_pixels(grid)
+    d.text((600, 1700), "Satz 1: f(x) = x²", fill=20, font_size=80)  # one handwritten line
+    assert not is_blank(grid), ink_pixels(grid)
     print("selftest ok")
 
 

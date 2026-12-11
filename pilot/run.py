@@ -24,7 +24,15 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from pipeline.pages import VisionFailed, fresh, pdf_pages, upright_image, vision_lines
+from pipeline.pages import (
+    BLANK_MAX_INK,
+    VisionFailed,
+    fresh,
+    ink_pixels,
+    pdf_pages,
+    upright_image,
+    vision_lines,
+)
 
 PILOT = Path(__file__).parent
 
@@ -381,6 +389,11 @@ def main() -> None:
         "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
     )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
+    ap.add_argument(
+        "--read-blank",
+        action="store_true",
+        help=f"also read pages with at most {BLANK_MAX_INK} ink pixels (otherwise: empty output)",
+    )
     ap.add_argument("--max-tokens", type=int, default=6000, help="cap per page (whole-page mode)")
     ap.add_argument(
         "--block-max-tokens",
@@ -419,6 +432,22 @@ def main() -> None:
     if not todo:
         print(f"nothing to do ({len(scans)} scans, all done for {args.model})")
         return
+    if not args.read_blank:
+        from PIL import Image
+
+        unread = []
+        for scan in todo:
+            ink = ink_pixels(Image.open(scan))
+            if ink > BLANK_MAX_INK:
+                unread.append(scan)
+                continue
+            meta = {"model": args.model, "seconds": 0, "blank": True, "ink_pixels": ink}
+            (out_dir / f"{scan.stem}.md").write_text("")
+            (out_dir / f"{scan.stem}.json").write_text(json.dumps(meta, indent=2) + "\n")
+            print(f"{scan.name}: blank ({ink} ink pixels), not read")
+        todo = unread
+        if not todo:
+            return
 
     if args.model == VISION:
         for scan in todo:

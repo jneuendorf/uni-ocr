@@ -64,6 +64,12 @@ pilot/
    just run qwen3-vl-8b
    ```
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
+   **Blank pages** are not read: readers invent text on them (Qwen3-VL-8B wrote a whole chapter on an
+   empty grid page, at 0.994 mean token probability). A page counts as blank at most 300 dark pixels,
+   measured at 1000 px width without the margins, grid lines and show-through (`ink_pixels` in
+   `pipeline/pages.py`). It gets an empty `.md` and `"blank": true` in its `.json`. In the pilot the
+   blank page had 83, the sparsest real one (a sketch with a caption) 2000. A single short line has about
+   1400; a page with only a few characters can fall below the limit, so `--read-blank` reads them anyway.
    **Layout mode** (`--layout`, for the specialists' real mode): PP-DocLayoutV3 finds the blocks first, then
    each block is read with the task prompt for its kind (`OCR:`, `Formula Recognition:`, `Table Recognition:`,
    `Chart Recognition:`; figures become `[FIGURE]`), and the blocks are joined in reading order. Output goes

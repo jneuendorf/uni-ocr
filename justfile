@@ -21,7 +21,7 @@ check:
 typecheck:
     uv run ty check pilot pipeline
 
-# Self-tests: scorer, orientation detection, course.toml check, OTSL and HTML tables
+# Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables
 test:
     uv run pilot/eval.py --selftest
     uv run python -m pipeline.pages --selftest
