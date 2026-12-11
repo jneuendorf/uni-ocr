@@ -1,7 +1,7 @@
 [project]
 name = "uni-ocr"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.15"
 dependencies = [
     "huggingface-hub>=2.6.0",
     "mlx-vlm>=0.8.4",

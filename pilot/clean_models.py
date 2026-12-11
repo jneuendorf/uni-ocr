@@ -32,7 +32,7 @@ def ask(prompt: str) -> str | None:
     if not sys.stdin.isatty():  # piped input (tests, scripts)
         try:
             line = input(prompt)
-        except (EOFError, KeyboardInterrupt):
+        except EOFError, KeyboardInterrupt:
             return None
         return None if "\x1b" in line else line
     fd = sys.stdin.fileno()

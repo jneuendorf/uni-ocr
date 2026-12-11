@@ -449,7 +449,7 @@ def chosen_logprob(token, logprobs) -> float | None:
         return None
     try:  # full-vocabulary vector: pick the sampled token
         return float(logprobs[token].item()) if logprobs.size > 1 else float(logprobs.item())
-    except (AttributeError, TypeError, IndexError):
+    except AttributeError, TypeError, IndexError:
         return None
 
 
