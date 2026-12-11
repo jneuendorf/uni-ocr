@@ -1,7 +1,7 @@
 """Run one OCR model over all pilot scans.
 
     uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout [--layout-conf C]]   # or: just run MODEL
-    uv run python -m pilot.run --selftest   # OTSL table conversion
+    uv run python -m pilot.run --selftest   # OTSL and HTML table conversion
 
 Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
 direction (Apple Vision, pipeline/pages.py) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
@@ -20,6 +20,7 @@ import math
 import re
 import sys
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -230,13 +231,77 @@ def otsl_to_markdown(otsl: str) -> str:
         ]
         if cells:
             rows.append(cells)
-    if not rows:
-        return otsl.strip()
+    return markdown_table(rows) if rows else otsl.strip()
+
+
+def markdown_table(rows: list[list[str]]) -> str:
+    """Rows of cell texts as a Markdown table; the first row is the header, short rows are padded."""
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
     lines = ["| " + " | ".join(r) + " |" for r in rows]
     lines.insert(1, "|" + " --- |" * width)
     return "\n".join(lines)
+
+
+HTML_TABLE = re.compile(r"<table\b.*?</table>", re.DOTALL | re.IGNORECASE)
+
+
+class _HTMLTable(HTMLParser):
+    """Collects the cells of one HTML table. Spanned cells repeat as empty cells, like OTSL's."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self.below: dict[int, int] = {}  # column -> rows still covered by a rowspan from above
+        self.cell: list[str] | None = None
+        self.colspan = 1
+
+    def _skip_covered(self) -> None:
+        row = self.rows[-1]
+        while self.below.get(len(row), 0) > 0:
+            self.below[len(row)] -= 1
+            row.append("")
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        if tag == "tr":
+            self.rows.append([])
+        elif tag in ("td", "th"):
+            if not self.rows:
+                self.rows.append([])
+            self._skip_covered()
+            self.cell = []
+            self.colspan = int(a.get("colspan") or 1)
+            rowspan = int(a.get("rowspan") or 1)
+            for c in range(len(self.rows[-1]), len(self.rows[-1]) + self.colspan):
+                if rowspan > 1:
+                    self.below[c] = rowspan - 1
+        elif tag == "br" and self.cell is not None:
+            self.cell.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th") and self.cell is not None:
+            text = " ".join("".join(self.cell).split()).replace("|", "\\|")
+            self.rows[-1] += [text] + [""] * (self.colspan - 1)
+            self.cell = None
+        elif tag == "tr" and self.rows:
+            self._skip_covered()
+
+    def handle_data(self, data: str) -> None:
+        if self.cell is not None:
+            self.cell.append(data)
+
+
+def html_tables_to_markdown(text: str) -> str:
+    """Each HTML table in `text` (GLM-OCR's `Table Recognition:` output) as a Markdown table."""
+
+    def convert(m: re.Match[str]) -> str:
+        p = _HTMLTable()
+        p.feed(m.group(0))
+        rows = [r for r in p.rows if r]
+        return markdown_table(rows) if rows else m.group(0)
+
+    return HTML_TABLE.sub(convert, text)
 
 
 def to_markdown(kind: str, text: str) -> str:
@@ -246,6 +311,8 @@ def to_markdown(kind: str, text: str) -> str:
         return "[FIGURE]"
     if kind == "table" and OTSL_CELL.search(text):
         return otsl_to_markdown(text)
+    if kind == "table" and HTML_TABLE.search(text):
+        return html_tables_to_markdown(text)
     if kind == "title":
         return "# " + text.lstrip("# ")
     if kind == "code":
@@ -289,6 +356,17 @@ def selftest() -> None:
 | long |  |
 |  | z |"""
     assert otsl_to_markdown(otsl) == want, otsl_to_markdown(otsl)
+    html = (
+        '<table class="t"><thead><tr><th>a</th><th colspan="2">b|c</th></tr></thead>'
+        '<tbody><tr><td rowspan="2">x &amp; y</td><td>1</td><td>2<br>3</td></tr>'
+        "<tr><td>4</td><td>5</td></tr></tbody></table>"
+    )
+    want = """\
+| a | b\\|c |  |
+| --- | --- | --- |
+| x & y | 1 | 2 3 |
+|  | 4 | 5 |"""
+    assert to_markdown("table", "Text\n" + html) == "Text\n" + want, to_markdown("table", html)
     assert to_markdown("table", "| a |\n|---|") == "| a |\n|---|"  # Markdown passes through
     assert to_markdown("text", "<fcel>x") == "<fcel>x"  # only tables are converted
     print("selftest ok")

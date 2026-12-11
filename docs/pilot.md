@@ -69,7 +69,8 @@ pilot/
    `Chart Recognition:`; figures become `[FIGURE]`), and the blocks are joined in reading order. Output goes
    to `runs/<model>+layout/`, so `eval.py` shows both modes side by side. To check the detection, look at
    `cache/<page>.layout.png` (numbered boxes with label and score) and the crops in `cache/<page>/`.
-   Tables come back in OTSL (`<fcel>…<nl>`) and are converted to Markdown tables; merged cells stay empty.
+   Tables come back in OTSL (`<fcel>…<nl>`, PaddleOCR-VL) or HTML (GLM-OCR) and are converted to Markdown
+   tables; merged cells stay empty.
    **Detection score** (`--layout-conf`, default 0.3): handwritten blocks score lower than printed ones, and
    the detector's own default of 0.5 dropped most of them. Another value writes to
    `runs/<model>+layout@<conf>/`, so thresholds can be compared side by side.
