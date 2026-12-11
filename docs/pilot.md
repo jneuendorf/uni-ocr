@@ -178,8 +178,9 @@ the specialist models are meant to run on per-block crops after a layout model, 
 - **Code blocks in layout mode**: the detector labeled the printed code as two separate `text` lines,
   not `algorithm`, so the output loses the fence and the indentation. Merging adjacent short lines with
   monospace/indent cues into one code block is a candidate fix; real pages will show how often it matters.
-- **Granite-Docling** outputs DocTags, not Markdown. Run it via the `docling` CLI and drop its
-  Markdown into `pilot/runs/granite-docling/`, and `eval.py` picks it up.
+- **Granite-Docling v2 500M** (Apache-2.0): the smallest candidate, so the one to test for 16 GB machines.
+  mlx-vlm runs it directly, but it outputs DocTags, not Markdown; a DocTags-to-Markdown step (e.g. from
+  `docling-core`) is needed before `eval.py` can score it.
 - Few-shot and glossary variants for Qwen3-VL ([adaptation.md](adaptation.md)).
 - Per-block confidence vs. error analysis (needs block-level truth, after the layout step).
 

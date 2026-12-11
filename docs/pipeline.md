@@ -42,7 +42,7 @@ uni-ocr/
                              # (raw scans are read from `masters`, wherever that course is stored)
       work/0001/             # per-page intermediate state, safe to delete & regenerate
         page.png             # preprocessed
-        blocks.json          # parser output: [{id, kind, bbox, content, score, …}]
+        blocks.json          # parser output, one record per block (see "Block record" below)
         crops/b07.png        # crop for every non-text or low-confidence block
       overrides/0007/b07.typ # your approved/edited blocks (locked; re-processed only when stale)
       glossary.txt           # course terms learned from your corrections (fed into reader B's prompt)
@@ -56,6 +56,28 @@ uni-ocr/
   dataset/                   # verified (crop, transcription) pairs for fine-tuning, see adaptation.md
   uni-ocr.sqlite             # blocks, states, review decisions, job queue, stop log, FTS5 search index
 ```
+
+### Block record
+
+Every block keeps all readings and where they came from, so a reader can be swapped or re-run
+per block, disagreements can be shown in review, and the corrections become a dataset:
+
+```json
+{
+  "id": "p0012-b07", "page": 12, "kind": "formula", "bbox": [120, 340, 820, 420],
+  "readings": [
+    {"reader": "A", "model": "mlx-community/PaddleOCR-VL-1.8-4bit", "revision": "295df1a…",
+     "prompt_fp": "…", "content": "\\sum_{i=1}^{n} x_i", "mean_token_prob": 0.97},
+    {"reader": "C", "model": "OleehyO/TexTeller", "revision": "7b96df0…",
+     "content": "\\sum_{i=1}^n x_i", "mean_token_prob": 0.99}
+  ],
+  "chosen": 0, "agreement": 1.0, "state": "auto_accepted"
+}
+```
+
+The human version is not stored here but in `overrides/` (locked, wins at compile time), and the
+state and review history live in SQLite. `blocks.json` is derived and can be regenerated; the
+models' fingerprints (`ocr_fp`, [review.md](review.md#2-document-and-block-states-locking-and-staleness)) decide when.
 
 ## 1. Preprocess
 
@@ -114,7 +136,7 @@ Document VLMs don't output a calibrated confidence, so we combine cheap signals:
 | Signal | How | Applies to |
 |--------|-----|-----------|
 | Token log-probs | mean / min token probability from mlx-vlm generation | all |
-| **Second opinion** | Run a second, different model on the crop (e.g. Qwen3-VL-4B, TexTeller for formulas, Apple Vision for text). Compute normalized edit distance after whitespace normalization. | all, or only for borderline blocks |
+| **Second opinion** | Run a second, different model on the crop (e.g. Qwen3-VL-4B, TexTeller for formulas, Apple Vision for text). Compute normalized edit distance after whitespace normalization. For formulas, compare what they **render** to instead (both through `tex2typst`, compiled, images compared), the idea behind UniMERNet's CDM metric: `\frac12` and `\frac{1}{2}` agree, `x_i` and `x^i` don't. | all, or only for borderline blocks |
 | **Validity** | Formula → `tex2typst` succeeds **and** `typst compile` of the snippet succeeds. Code → parses (Python `ast`, `tree-sitter` for others). Table → rectangular. | formula, code, table |
 | Dictionary hit rate | share of words in a German+English word list (hunspell) | text |
 | Sanity | empty output, repeated-token loops, output much longer or shorter than the crop's ink area suggests | all |

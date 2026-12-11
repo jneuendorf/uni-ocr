@@ -224,6 +224,11 @@ That's it:
   permanent page view, no overlays, no swipe/onion-skin compare.
 - **Preview** = `typst compile` of the one-block snippet to SVG (~100 ms).
 - **Undo** exists because Enter-to-approve is fast and mistakes happen.
+- **Review time** per block (from showing it to approving it, idle time over ~2 min cut off) is stored
+  with the decision. Minutes of review per finished page is the measure that matters in the end: it
+  compares readers and adapters better than CER (a model that makes obvious mistakes can be faster to
+  review than a slightly more accurate one that silently changes a formula), and it shows when
+  adaptation pays off.
 - The figure-regeneration review (crop vs. generated `finite`/`lilaq` figure) reuses the same screen:
   the preview shows the generated figure under the crop. Enter accepts, I keeps the image.
 
