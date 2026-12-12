@@ -1,13 +1,19 @@
 """Compare model transcriptions against hand-made ground truth.
 
-    uv run pilot/eval.py            # summary table, one row per model
-    uv run pilot/eval.py -v         # plus one row per page
-    uv run pilot/eval.py --pages 'p*'   # only pages matching the glob, e.g. without the synthetic 000*
-    uv run pilot/eval.py --selftest
+    just eval                 # summary table, one row per model
+    just eval -v              # plus one row per page
+    just eval --pages 'p*'    # only pages matching the glob, e.g. without the synthetic 000*
+    uv run python -m pilot.eval --selftest
 
 Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc. (Markdown, math as $...$ / $$...$$, code fenced).
 Model output: pilot/runs/<model>/<page>.md (+ .json from run.py).
 Lower CER is better; 0 = perfect.
+
+A truth page drafted from a reader's output keeps some of that reader's choices (line breaks, what
+sits inside $...$, small slips missed while correcting), so that reader scores too well on it.
+cer_all_others is cer_all on only the pages whose truth was drafted from another model family
+(pilot/truth/SOURCES.txt; pages without an entry count as others'), with the page count in
+parentheses. If a reader wins there as well, its lead is not an artifact of the drafts.
 """
 
 import argparse
@@ -18,6 +24,8 @@ import unicodedata
 from pathlib import Path
 
 from rapidfuzz.distance import Levenshtein
+
+from pilot.truth import family, read_sources
 
 PILOT = Path(__file__).parent
 
@@ -112,6 +120,7 @@ def fmt(x, pct=True):
 # self_conf: the model's own confidence (VLMs: mean token probability, Apple Vision: mean line confidence)
 COLS = [
     "cer_all",
+    "cer_all_others",
     "cer_text",
     "cer_math",
     "cer_code",
@@ -121,6 +130,11 @@ COLS = [
     "peak_memory_gb",
     "self_conf",
 ]
+
+
+def others(cer_all: float | None, run: str, source: str | None) -> float | None:
+    """cer_all if the page's truth wasn't drafted from this run's model family, else None."""
+    return None if source and family(source) == family(run) else cer_all
 
 
 def main() -> None:
@@ -135,13 +149,15 @@ def main() -> None:
     truths = {p.stem: p.read_text() for p in sorted((PILOT / "truth").glob("*.md"))}
     if not truths:
         raise SystemExit("no ground truth in pilot/truth/")
+    sources = read_sources()
     print("| model | pages | " + " | ".join(COLS) + " |")
     print("|" + "---|" * (len(COLS) + 2))
     for run in sorted(p for p in (PILOT / "runs").glob("*") if p.is_dir()):
         rows = []
         for pred in sorted(run.glob("*.md")):
             page = pred.stem
-            truth = truths.get(page.split("@")[0])  # dpi/color variants share their master's truth
+            master = page.split("@")[0]
+            truth = truths.get(master)  # dpi/color variants share their master's truth
             if truth is None or not fnmatch.fnmatch(page, args.pages):
                 continue
             meta = run / f"{page}.json"
@@ -149,6 +165,7 @@ def main() -> None:
                 json.loads(meta.read_text()) if meta.exists() else {}
             )
             row["self_conf"] = row.get("mean_token_prob", row.get("mean_line_conf"))
+            row["cer_all_others"] = others(row["cer_all"], run.name, sources.get(master))
             rows.append(row)
             if args.verbose:
                 print(
@@ -159,14 +176,14 @@ def main() -> None:
                     + " |"
                 )
         if rows:
-            print(
-                f"| **{run.name}** | {len(rows)} | "
-                + " | ".join(
-                    fmt(mean(r.get(c) for r in rows), pct=c not in ("seconds", "peak_memory_gb"))
-                    for c in COLS
-                )
-                + " |"
-            )
+            cells = [
+                fmt(mean(r.get(c) for r in rows), pct=c not in ("seconds", "peak_memory_gb"))
+                for c in COLS
+            ]
+            n = sum(r["cer_all_others"] is not None for r in rows)
+            i = COLS.index("cer_all_others")
+            cells[i] += f" ({n})"
+            print(f"| **{run.name}** | {len(rows)} | " + " | ".join(cells) + " |")
 
 
 def selftest() -> None:
@@ -197,6 +214,11 @@ def selftest() -> None:
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
+    # pages drafted from the same family don't count for cer_all_others
+    assert others(0.1, "qwen3-vl-8b", "qwen3-vl-8b") is None
+    assert others(0.1, "paddleocr-vl+layout", "paddleocr-vl@0.5") is None
+    assert others(0.1, "qwen3-vl-8b", "glm-ocr") == 0.1
+    assert others(0.1, "qwen3-vl-8b", None) == 0.1
     print("selftest ok")
 
 

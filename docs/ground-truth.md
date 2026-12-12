@@ -68,7 +68,9 @@ contains the content of real notes.
    just eval -v --pages 'p-test*'
    ```
    A page where *every* reader scores badly is worth one more look: often the truth has a mistake there,
-   or a convention below was applied inconsistently.
+   or a convention below was applied inconsistently. A draft keeps some of its reader's choices even
+   after correcting, so a reader scores too well on pages drafted from it. `cer_all_others` leaves
+   those pages out: if a reader that supplied many drafts wins there too, its lead is real.
 
 ## Conventions
 

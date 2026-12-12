@@ -23,7 +23,7 @@ typecheck:
 
 # Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables, DocLang fallback, draft suggestion
 test:
-    uv run pilot/eval.py --selftest
+    uv run python -m pilot.eval --selftest
     uv run python -m pipeline.pages --selftest
     uv run python -m pipeline.course --selftest
     uv run python -m pilot.run --selftest
@@ -53,7 +53,7 @@ truth-draft *args:
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:
-    uv run pilot/eval.py "$@"
+    uv run python -m pilot.eval "$@"
 
 # Rebuild the synthetic test inputs from their Typst sources
 synthetic:
