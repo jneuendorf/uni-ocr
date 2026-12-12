@@ -93,7 +93,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Arrows and symbols in prose | As Unicode (`→`, `⇒`, `≤`) outside formulas; as LaTeX inside. | |
 | Code | Fenced (```` ``` ````), indentation exactly as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. |
 | Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. |
-| Drawing, diagram, graph | `[FIGURE: short description]`, labels inside the drawing go into the description. | Ignored by `cer_text`; the description is for you. |
+| Drawing, diagram, graph | `[FIGURE: short description]` in the notes' language, labels inside the drawing go into the description as written. | Ignored by `cer_text`. Same language as the page, so a later search for the description finds it. |
 | Crossed-out text | Leave out. | |
 | Margin notes | Where they belong in the reading order (after the paragraph they refer to), otherwise at the end. | |
 | Unreadable | Your best guess. Only if there's no guess at all: `[?]`. | `[?]` counts as an error for every reader, so use it rarely. |
