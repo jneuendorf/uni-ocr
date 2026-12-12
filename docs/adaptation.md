@@ -156,7 +156,9 @@ suggestion is only the proposal shown in review. Never applied to math or code.
 QLoRA on a 4-bit 2B/4B model fits in 16 GB (batch size 1, gradient checkpointing). 8B is tight.
 
 **Training data comes for free from review**: every approved or edited block is stored as
-`(crop.png, kind, verified_text, course, prompt_used)` in `dataset/`.
+`(crop.png, kind, verified_text, course, prompt_used)` in `dataset/`. `verified_text` is the block's
+Markdown with LaTeX math, the format the readers produce ([pipeline.md](pipeline.md#content-format-markdown--latex)),
+so it's a training target as it is, with no conversion back from Typst.
 
 ```
 dataset/

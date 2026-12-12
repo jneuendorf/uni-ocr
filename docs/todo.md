@@ -67,7 +67,9 @@
       processing / review / done computed from pages and blocks, "waiting for you" with a reason, and the
       triage check at the start of processing, skipped once you confirmed a category after a flag
       ([review.md](review.md#documents-category-first-then-progress)).
-- [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
+- [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable. Blocks are
+      stored as Markdown + LaTeX in one fixed dialect; Typst only from the emit stage
+      ([pipeline.md](pipeline.md#content-format-markdown--latex)).
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
 - [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
@@ -79,10 +81,12 @@
 - [ ] Readers A/B/C + voting, as a cascade (B only on A/C disagreement or kinds C can't read). Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
-- [ ] LaTeX→Typst via `tex2typst`, `mitex` fallback.
+- [ ] Markdown → Typst emit: `tex2typst` in our own Markdown walker vs pandoc's Typst writer, compared on the
+      pilot ground truth (compiled pages); `mitex` fallback; ```` ```typst ```` blocks verbatim.
 - [ ] Figures: crop + binarize/potrace + VLM caption (`brew install potrace`).
-- [ ] Review UI: the one screen (crop | editable proposal with disagreements highlighted | preview),
-      keyboard only, `P` for page context, undo. Approvals write overrides + `dataset/`.
+- [ ] Review UI: the one screen (crop | editable Markdown proposal with disagreements highlighted | preview
+      with KaTeX, Typst only for ```` ```typst ```` blocks), background Typst check, keyboard only, `P` for page
+      context, undo. Approvals write overrides (`.md`) + `dataset/`.
 - [ ] Headless setup: launchd agent, never sleep, restart after power loss, Tailscale for UI access.
 - [ ] Stop criteria + ntfy notifications + daily digest + healthchecks.io heartbeat.
 - [ ] Chapter files: `[[chapter]]` page ranges in `course.toml`, `chapters suggest`, block-ID comments,
@@ -98,8 +102,11 @@
 - [ ] Spot-check sampling of auto-accepted blocks → false-accept metric per course.
 - [ ] LoRA flywheel: train adapter after ~300–500 corrections, evaluate on holdout, switch if better,
       re-run unapproved blocks.
-- [ ] Experimental figure regeneration: automata (`finite`) and function plots (`lilaq`) first,
-      with side-by-side approval.
+- [ ] Figure pilot: ~20 automata and function plots from the scans, specs written by hand as truth.
+      Measure how often the VLM's spec is right, and whether the round-trip check and the VLM judge agree
+      with you ([pipeline.md](pipeline.md#checking-a-rebuilt-figure-against-the-scan)).
+- [ ] Figure rebuild from specs: automata (`finite`) and function plots (`lilaq`) first, templates +
+      round-trip check + side-by-side approval, if the figure pilot says it pays off.
 - [ ] Automate the LLM check via headless `claude -p` (subscription), with `check_fp` skip, rate-limit
       backoff, findings → `flagged_semantic` review items.
 - [ ] Optional HTML export + Pagefind.

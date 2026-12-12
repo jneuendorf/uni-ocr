@@ -107,9 +107,10 @@ Prefer whatever the chosen parser already uses rather than adding a separate one
 | codly / built-in `raw` | Code listings with highlighting. |
 | table (built-in) | Tables. |
 
-Generating figure code is the speculative part: a VLM can turn a clean automaton or function sketch into
-`finite`/`lilaq` code reasonably well, but freehand diagrams with dense labels will often be wrong.
-That's why it's gated (see [pipeline.md](pipeline.md#figures)).
+Rebuilding figures is the speculative part: a VLM can read a clean automaton or function sketch into
+its structure reasonably well, but freehand diagrams with dense labels will often be wrong. So the VLM
+writes a small spec that a template turns into `finite`/`lilaq` code, and the result is checked by
+reading the render back (see [pipeline.md](pipeline.md#figures)).
 
 ## 5. Figure images (when not regenerated)
 

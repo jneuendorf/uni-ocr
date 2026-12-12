@@ -154,7 +154,7 @@ Each block stores fingerprints of what produced it. Different changes invalidate
 | Raw scan file (re-scanned page) | `scan_hash` | Whole page stale, **including approvals** |
 | Preprocessing params (crop/deskew) | `prep_fp` | Page re-parsed. Approvals re-attached to the new block with IoU > 0.7, otherwise stale. |
 | Model / adapter / prompt / glossary / thresholds | `ocr_fp` (per kind) | **Only non-human blocks** (`parsed`, `auto_accepted`, `needs_review`) re-read |
-| Typst emitting code / template | `emit_fp` | Re-emit + recompile only, no OCR |
+| Markdown → Typst converter, figure templates, chapter template | `emit_fp` | Re-emit + recompile only: no OCR, no review, approvals stay valid |
 | Chapter text or check prompt changed | `check_fp` (per chapter) | LLM check is stale for that chapter only, re-checked when the check job runs |
 | Typst / package versions | `build_fp` | Recompile only |
 | You press **reopen** on a block, page or course | `stale` flag | Re-processed like `needs_review`, previous human version kept for comparison |
@@ -178,7 +178,7 @@ Ten thousand pages are checked in milliseconds.
 
 One SQLite database (`uni-ocr.sqlite`, WAL mode): pages, blocks, states, decisions, fingerprints,
 job queue, stop log, glossary candidates, FTS search index. WAL lets the worker write while the review
-UI reads/writes. Human versions are also mirrored to `courses/<c>/overrides/<page>/<block>.typ`
+UI reads/writes. Human versions (Markdown, [pipeline.md](pipeline.md#content-format-markdown--latex)) are also mirrored to `courses/<c>/overrides/<page>/<block>.md`
 (and `glossary.txt`), so they're plain files, git-friendly, and survive a lost database.
 
 ## 4. Background worker (headless)
@@ -206,10 +206,10 @@ your laptop/tablet: either on the home LAN (with a token in the URL), or from an
 ┌──────────────────────────────────────────────────────────┐
 │  [crop of the block, scaled to fit]                      │
 ├──────────────────────────────────────────────────────────┤
-│  proposal, editable — spots where the models disagreed   │
-│  are highlighted                                         │
+│  proposal, editable Markdown + LaTeX — spots where the   │
+│  models disagreed are highlighted                        │
 ├──────────────────────────────────────────────────────────┤
-│  rendered preview (updates when you stop typing)         │
+│  rendered preview (updates as you type)                  │
 └──────────────────────────────────────────────────────────┘
   Analysis I · p.37 · formula · 212 left
   Enter = approve   (type, then Enter) = edit+approve   I = keep as image
@@ -222,15 +222,24 @@ That's it:
   lowest confidence first. Spot-check samples (2–5% of auto-accepted) are mixed in, with a small "spot-check" label.
 - **Page context on demand**: press `P` to see the whole scan with the current block outlined. No
   permanent page view, no overlays, no swipe/onion-skin compare.
-- **Preview** = `typst compile` of the one-block snippet to SVG (~100 ms).
+- **Preview** = the block's Markdown rendered in the browser, math with KaTeX: instant, no server
+  round trip. Only ```` ```typst ```` blocks and figure specs need Typst: their preview is a
+  `typst compile` of the snippet to SVG (~100 ms), on the server or in the browser with
+  [typst.ts](https://github.com/Myriad-Dreamin/typst.ts) (Typst compiled to WebAssembly).
+- **Typst check in the background**: KaTeX accepts LaTeX that the Typst conversion can't handle. Each
+  edit is also converted and compiled ([validity](pipeline.md#3-score-each-block-confidence)); a failure
+  shows under the preview, and Enter then needs a second press, so a block that would fall back to its
+  image in the PDF isn't approved by accident.
 - **Undo** exists because Enter-to-approve is fast and mistakes happen.
 - **Review time** per block (from showing it to approving it, idle time over ~2 min cut off) is stored
   with the decision. Minutes of review per finished page is the measure that matters in the end: it
   compares readers and adapters better than CER (a model that makes obvious mistakes can be faster to
   review than a slightly more accurate one that silently changes a formula), and it shows when
   adaptation pays off.
-- The figure-regeneration review (crop vs. generated `finite`/`lilaq` figure) reuses the same screen:
-  the preview shows the generated figure under the crop. Enter accepts, I keeps the image.
+- The figure review (crop vs. figure rebuilt from its spec) reuses the same screen: the editor holds
+  the spec, the preview shows the rendered figure under the crop, and the VLM judge's list of
+  differences sits below it ([pipeline.md](pipeline.md#checking-a-rebuilt-figure-against-the-scan)).
+  Enter accepts, I keeps the image.
 
 Explicitly **not** in the UI: dashboards, charts, multi-user, settings pages. Status/stops are a single
 text line at the top ("worker running · 1,204/5,000 pages · 0 stops"), and details live in the notification messages.

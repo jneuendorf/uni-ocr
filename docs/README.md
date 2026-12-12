@@ -29,16 +29,20 @@ Mac. Anything the OCR isn't confident about goes in as an image **and** into a r
    Chinese/English-first, so the pilot has to prove it on German handwriting.
 3. **Glue we write ourselves (small Python, `uv`)**: per page, run the parser, then score each
    block (token log-probs, a second model agreeing, does the formula/code actually parse/compile?).
-   If a block passes, emit Typst. If not, crop it, embed it as `#image`, and mark it `needs_review`.
+   If a block passes, keep its Markdown. If not, crop it, embed it as `#image`, and mark it `needs_review`.
    Review is **asynchronous**: the PDF is always complete (best available version per block), approvals
    are locked and improve it, and only systemic problems stop the worker ([review.md](review.md)).
    Every correction becomes training data for few-shot prompting and later a local LoRA ([adaptation.md](adaptation.md)).
-4. **Math**: LaTeX → Typst with `tex2typst` (or `tylax`). If conversion fails, render the
-   LaTeX directly with the `mitex` package, so nothing is lost.
-5. **Figures**: default is a cropped, binarized image (or a potrace SVG, a few KB). Optional
-   experimental stage: classify the figure, then have the VLM regenerate it as Typst
-   (`lilaq`/`cetz-plot` for function graphs, `finite`/`fletcher` for automata and graphs). Only accept the result if
-   it compiles **and** a human (or visual-similarity check) approves it.
+4. **Markdown first, Typst last**: blocks are read, reviewed and stored as Markdown with LaTeX math,
+   the readers' own format, so review needs no Typst and corrections are training data as they are.
+   One deterministic step emits Typst from it: math via `tex2typst` (or `tylax`, or pandoc's Typst
+   writer), `mitex` if conversion fails, so nothing is lost. A better converter rebuilds everything
+   without touching an approval. What Markdown can't express goes in as a ```` ```typst ```` block.
+5. **Figures**: default is a cropped, binarized image (or a potrace SVG, a few KB). Optional stage:
+   classify the figure, have the VLM write a small spec of it (states and transitions, functions and
+   ranges), and turn that into Typst with a template (`lilaq`/`cetz-plot` for function graphs,
+   `finite`/`fletcher` for automata and graphs). Checked by reading the rendered figure back into a
+   spec and comparing, plus a VLM listing differences; a human approves it side by side.
 6. **Chapter files + LLM check**: each course's Typst is split into one file per chapter (boundaries
    in `course.toml`, suggested from detected headings), with block-ID comments. That way you can hand a chapter
    to Claude (manually, or automated via headless `claude -p` on your subscription) to check

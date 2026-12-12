@@ -1,14 +1,21 @@
 # Proposed pipeline
 
 ```
-scan ──► preprocess ──► parse (layout + content) ──► score each block ──┬─► Typst block
+scan ──► preprocess ──► parse (layout + content) ──► score each block ──┬─► Markdown block
                                                                         └─► image + review queue
-          per course: assemble chapter files ──► typst compile (PDF/HTML) ──► search index
-                                              └──► LLM correctness check per chapter ──► findings into review
+          per course: emit Typst ──► assemble chapter files ──► typst compile (PDF/HTML) ──► search index
+                                                           └──► LLM correctness check per chapter ──► findings into review
 ```
 
 Everything runs **course by course** and **page by page**. Every stage writes files and skips work
 that's already done, so a multi-week run can be stopped and resumed at any time.
+
+**Markdown first, Typst last.** Blocks are read, scored, reviewed and stored as Markdown with LaTeX
+math, the format the readers output and the ground truth and eval use. Typst is generated from it in
+one deterministic step ([§4](#4-emit-typst-from-markdown)). So the reviewed content is in the format the
+models know (corrections go back into prompts and LoRA training as they are), the review UI needs no
+Typst for most blocks, and a better converter or template rebuilds every chapter without touching a
+single approval. Details: [Content format](#content-format-markdown--latex).
 
 ## 0. Capture (input format)
 
@@ -44,7 +51,7 @@ uni-ocr/
         page.png             # preprocessed
         blocks.json          # parser output, one record per block (see "Block record" below)
         crops/b07.png        # crop for every non-text or low-confidence block
-      overrides/0007/b07.typ # your approved/edited blocks (locked; re-processed only when stale)
+      overrides/0007/b07.md  # your approved/edited blocks, Markdown (locked; re-processed only when stale)
       glossary.txt           # course terms learned from your corrections (fed into reader B's prompt)
       main.typ               # template + #include of the chapter files (generated)
       chapters/
@@ -67,9 +74,9 @@ per block, disagreements can be shown in review, and the corrections become a da
   "id": "p0012-b07", "page": 12, "kind": "formula", "bbox": [120, 340, 820, 420],
   "readings": [
     {"reader": "A", "model": "mlx-community/PaddleOCR-VL-1.8-4bit", "revision": "295df1a…",
-     "prompt_fp": "…", "content": "\\sum_{i=1}^{n} x_i", "mean_token_prob": 0.97},
+     "prompt_fp": "…", "content": "$$\\sum_{i=1}^{n} x_i$$", "mean_token_prob": 0.97},
     {"reader": "C", "model": "OleehyO/TexTeller", "revision": "7b96df0…",
-     "content": "\\sum_{i=1}^n x_i", "mean_token_prob": 0.99}
+     "content": "$$\\sum_{i=1}^n x_i$$", "mean_token_prob": 0.99}
   ],
   "chosen": 0, "agreement": 1.0, "state": "auto_accepted"
 }
@@ -78,6 +85,28 @@ per block, disagreements can be shown in review, and the corrections become a da
 The human version is not stored here but in `overrides/` (locked, wins at compile time), and the
 state and review history live in SQLite. `blocks.json` is derived and can be regenerated; the
 models' fingerprints (`ocr_fp`, [review.md](review.md#2-document-and-block-states-locking-and-staleness)) decide when.
+
+### Content format: Markdown + LaTeX
+
+Every block's `content` (each reading, and your approved version) is a Markdown fragment in one fixed
+dialect. Readers' outputs are normalized into it when they're stored (e.g. TexTeller's bare LaTeX
+becomes `$$…$$`, HTML/OTSL tables become pipe tables, as the pilot already does).
+
+| Content | Markdown |
+|---------|----------|
+| Text, headings, lists, emphasis | CommonMark |
+| Inline / display math | `$…$` / `$$…$$` with LaTeX inside (no `\(…\)`, `\[…\]`) |
+| Code | fenced block with language: ```` ```python ```` |
+| Simple tables | GFM pipe tables |
+| Anything Markdown can't express (merged table cells, hand-tuned layout, a figure drawn in Typst) | a ```` ```typst ```` block, passed through to the output unchanged |
+| Figure | image reference + caption, optionally a figure spec block (```` ```automaton ````, ```` ```plot ````), see [Figures](#figures) |
+
+Not allowed: raw HTML, footnotes, other math delimiters. A block that doesn't parse into the dialect
+fails the validity check (§3). Metadata (id, page, bbox, kind, state) stays in the block record and
+the database, never inside the Markdown.
+
+What the Markdown can't guarantee, the validity check still does: KaTeX (review preview) accepts LaTeX
+that the Typst conversion can't handle, so every formula is also converted and compiled in the background.
 
 ## 1. Preprocess
 
@@ -137,7 +166,7 @@ Document VLMs don't output a calibrated confidence, so we combine cheap signals:
 |--------|-----|-----------|
 | Token log-probs | mean / min token probability from mlx-vlm generation | all |
 | **Second opinion** | Run a second, different model on the crop (e.g. Qwen3-VL-4B, TexTeller for formulas, Apple Vision for text). Compute normalized edit distance after whitespace normalization. For formulas, compare what they **render** to instead (both through `tex2typst`, compiled, images compared), the idea behind UniMERNet's CDM metric: `\frac12` and `\frac{1}{2}` agree, `x_i` and `x^i` don't. | all, or only for borderline blocks |
-| **Validity** | Formula → `tex2typst` succeeds **and** `typst compile` of the snippet succeeds. Code → parses (Python `ast`, `tree-sitter` for others). Table → rectangular. | formula, code, table |
+| **Validity** | Markdown parses into the dialect ([Content format](#content-format-markdown--latex)). Formula → LaTeX-to-Typst conversion succeeds **and** `typst compile` of the snippet succeeds. Code → parses (Python `ast`, `tree-sitter` for others). Table → rectangular. ```` ```typst ```` block → compiles. | all |
 | Dictionary hit rate | share of words in a German+English word list (hunspell) | text |
 | Sanity | empty output, repeated-token loops, output much longer or shorter than the crop's ink area suggests | all |
 
@@ -146,8 +175,9 @@ Rule (thresholds tuned on the pilot set):
 Blocks that fail the zero-shot pass get one **few-shot retry** by reader B before falling back
 (cost trade-off: [adaptation.md](adaptation.md#performance-trade-off)).
 
-**fallback** = the block goes into its chapter file as the cropped image (so the document is complete
-and readable) **plus** the OCR guess as a comment, and its state is set to `needs_review` in the database:
+**fallback** = the block is stored with the OCR guess but emitted as the cropped image (so the document
+is complete and readable) **plus** the guess as a comment, and its state is set to `needs_review` in
+the database:
 
 ```typst
 // REVIEW b07 (formula, logprob 0.61, disagree 0.34): \int_0^1 f(x) \, dx = …
@@ -159,36 +189,79 @@ the generated ones at compile time. See [review.md](review.md) for the UI, block
 worker and **stop criteria**. See [adaptation.md](adaptation.md) for how reviewed blocks feed back into
 prompting and fine-tuning.
 
-## 4. Emit Typst
+## 4. Emit Typst (from Markdown)
 
-| Block | Typst |
-|-------|-------|
+A pure function from a block's Markdown (best available version, see
+[review.md](review.md#best-available-version-what-goes-into-the-pdf)) to Typst. No model, no review:
+when the converter or the template changes (`emit_fp`), every block is re-emitted and the chapters
+recompiled, and approvals stay valid.
+
+| Markdown | Typst |
+|----------|-------|
 | text / heading | Markup, with `= …` for headings. Escape `#`, `$`, `*`, `_`, `@`, `<`. |
-| formula | `$ … $` from `tex2typst`. If conversion fails but LaTeX looks valid: `#mitex(`…`)` keeps the LaTeX. |
-| inline math in text | Parser usually emits `$…$`/`\(…\)` inside text, so convert those spans the same way. |
-| code | ```` ```lang … ``` ```` raw block, language guessed by the VLM. |
-| table | `#table(columns: n, …)` |
-| figure | see below |
+| `$$…$$` / `$…$` | `$ … $` via LaTeX-to-Typst conversion. If it fails but the LaTeX looks valid: `#mitex(`…`)` keeps the LaTeX. |
+| fenced code | ```` ```lang … ``` ```` raw block. |
+| pipe table | `#table(columns: n, …)` |
+| ```` ```typst ```` block | inserted verbatim |
+| figure | `#figure(image(...), caption: …)`, or the template output of its spec, see below |
+| fallback (`needs_review`, `orphan`) | `#figure(image(crop))` + the guess as a `// REVIEW` comment (§3) |
+
+Converter: `tex2typst` (or `tylax`) for the math inside our own small Markdown walker, or pandoc's Typst
+writer, which converts Markdown including the TeX math in one go. Pick by running both over the
+pilot's ground truth and comparing the compiled pages; `mitex` stays the fallback either way.
 
 Every block gets a label/comment with its page and block id, so search hits and review entries can
 point back to the scan.
 
 ## Figures
 
-Two tiers:
+The readers give a figure a box and at most a short description (the pilot turns them into
+`[FIGURE]`). Nothing in the stack reads a figure into something editable, the way TexTeller does for
+formulas. So figures have two tiers:
 
 1. **Default (always)**: crop, binarize, and save as grayscale PNG/WebP. For pen sketches, `potrace`
    → SVG (few KB, crisp). Embed with `#figure(image(...), caption: …)`, where the VLM writes a short
    caption/description that is also indexed for search ("graph of sin(x) on [0, 2π]").
-2. **Regenerate as Typst (optional, experimental, per figure type)**:
+2. **Rebuild as Typst (optional, per figure type)**:
    - The VLM classifies the figure: `function-plot`, `automaton`, `graph/tree`, `commutative-diagram`,
      `table-like`, `other`.
-   - For the known types, prompt it with a template (e.g. "output a `finite` `#automaton` transition table" or
-     "output a `lilaq` plot of the functions with these axis ranges").
-   - Accept only if: it compiles, and the rendered PNG is visually similar to the crop (rough check:
-     SSIM/edge overlap after normalizing scale). Even then, mark it for **one-click human approval**
-     (show both side by side). Keep the crop next to it in any case.
-   - Start with automata and function plots, since they're the most structured and have the best payoff.
+   - For the known types it writes a **spec, not Typst code**: the structure only, as a fenced block
+     in the block's Markdown. A template turns the spec into Typst (`finite` for automata, `lilaq` or
+     `cetz-plot` for function plots, `fletcher` for graphs and diagrams):
+     ````
+     ```automaton
+     states: [q0, q1, q2]
+     start: q0
+     accept: [q2]
+     transitions: [[q0, a, q1], [q1, b, q2], [q1, a, q1]]
+     ```
+     ````
+     A spec can be checked before anything renders (every transition between existing states, one
+     start state, axis ranges contain the marked points), is short enough to correct by hand in review,
+     and a better template improves all figures of its type at once (re-emit, `emit_fp`).
+   - `other` (free sketches, drawings) stays an image. Research models turn sketches into TikZ
+     (e.g. DeTikZify, which scores its own candidates by visual similarity), but TikZ doesn't compile
+     in Typst; revisit if a Typst-native one appears.
+   - Start with automata and function plots: the most structured, the best payoff.
+
+### Checking a rebuilt figure against the scan
+
+The rendered figure must match the drawing in what it **says**, not pixel by pixel: hand-drawn lines,
+positions and sizes never match a clean render, so pixel metrics (SSIM) mostly measure style. Checks,
+cheapest first:
+
+| Check | How | Catches |
+|-------|-----|---------|
+| Spec validity | rules per type (above) | Malformed or contradictory specs |
+| **Round trip** (main signal) | Compile the spec, let the VLM read the *rendered* image back into a spec, compare it with the spec read from the scan (states, transitions, labels as sets; functions and ranges). The figure version of the rendered-formula comparison in §3. | Missing or extra edges, wrong labels, wrong accepting states: the errors that matter |
+| Second reader | Reader B writes its own spec from the crop; compare the two | Misreadings one model makes consistently, which the round trip can't see |
+| VLM judge | Give the crop and the render to the VLM: "list the differences" | Anything the spec doesn't capture; the list is shown in review |
+| Pixel similarity (coarse) | Edge/chamfer distance after aligning scale and position, or an image-embedding similarity | Total failures only (wrong figure, empty render) |
+
+Accept only if the spec is valid, the round trip and the second reader agree, and the judge lists no
+differences; even then the figure goes to **one-click human approval** (crop and render side by side,
+the judge's list below). The crop stays next to it in any case. Thresholds come from a small figure
+pilot (~20 automata and function plots with hand-written specs as truth), like every other threshold.
 
 ## 5. Assemble chapter files & compile per course
 
@@ -280,7 +353,8 @@ Prompt (stored as `pipeline/prompts/check-chapter.md`, versioned):
 You get one chapter of German lecture notes (math/CS), transcribed by OCR into Typst.
 Comments "// @pXXXX-bYY kind state" identify blocks; "REVIEW ... guess:" lines are uncertain OCR.
 Find places that are likely wrong. For each, give:
-  block id, category, severity, short explanation, suggested fix (Typst), and
+  block id, category, severity, short explanation, suggested fix (the block's new content as
+  Markdown with $LaTeX$ math), and
   cause: "likely_ocr" (transcription error) or "likely_original" (the notes themselves are wrong)
   or "unsure".
 Categories: math (wrong sign/relation/quantifier/index/bound, step doesn't follow), notation
