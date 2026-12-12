@@ -4,7 +4,7 @@ Goal: pick the models (reader A/B), see what your handwriting does to them, and 
 memory, before building the real pipeline. Plan and decisions: [todo.md](todo.md) Phase 1.
 
 Shortcuts: `just` lists the recipes (`doctor`, `format`, `check` = ruff + ty, `typecheck`, `test`,
-`run <model>`, `eval`, `synthetic`, `clean` = runs + cache, `clean-models`). `just doctor` is the "all systems green?" check (hardware, packages,
+`run <model>`, `texteller <run>`, `truth-draft`, `truth-compare`, `eval`, `synthetic`, `clean` = runs + cache, `clean-models`). `just doctor` is the "all systems green?" check (hardware, packages,
 GPU, Apple Vision, downloaded models, disk, sleep setting); `just run` runs it first and stops on a FAIL.
 
 ## Layout
@@ -112,9 +112,10 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just texteller paddleocr-vl+layout
    ```
-3. **Ground truth**: for ~10 pages, copy the best model's `.md` into `pilot/truth/` and correct it by
-   hand. That's much faster than typing from scratch. Format: Markdown, math as `$…$` / `$$…$$`, code in
-   fenced blocks, drawings as `[FIGURE: …]` (ignored by the scorer).
+3. **Ground truth**: for ~10 pages, `just truth-compare` shows each page image next to all outputs
+   and lets you choose a draft per page, `just truth-draft` copies the choices into `pilot/truth/`, and
+   you correct the drafts by hand. Steps and conventions (formulas, code, figures, unreadable spots):
+   [ground-truth.md](ground-truth.md).
 4. **Score** your pages only (`--pages 'p*'`; without it, the synthetic pages are averaged in too):
    ```bash
    just eval -v --pages 'p*'

@@ -21,13 +21,14 @@ check:
 typecheck:
     uv run ty check pilot pipeline
 
-# Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables, DocLang fallback
+# Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables, DocLang fallback, draft suggestion
 test:
     uv run pilot/eval.py --selftest
     uv run python -m pipeline.pages --selftest
     uv run python -m pipeline.course --selftest
     uv run python -m pilot.run --selftest
     uv run python -m pilot.doclang
+    uv run python -m pilot.truth --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor *args:
@@ -41,6 +42,14 @@ run model *args:
 # Re-read a layout run's formula blocks with TexTeller, e.g. `just texteller paddleocr-vl+layout`
 texteller run *args:
     uv run --group texteller python -m pilot.texteller "$@"
+
+# Ground truth: each page's image next to all reader outputs, best draft first (pilot/cache/compare.html)
+truth-compare *args:
+    uv run python -m pilot.truth compare "$@"
+
+# Ground truth: copy the suggested draft for every page without truth; `--pick PAGE=READER` overrides one
+truth-draft *args:
+    uv run python -m pilot.truth draft "$@"
 
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:

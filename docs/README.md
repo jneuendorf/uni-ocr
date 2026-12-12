@@ -11,6 +11,7 @@ Mac. Anything the OCR isn't confident about goes in as an image **and** into a r
 | [review.md](review.md) | Completeness check, block states & staleness, minimal review UI, headless worker, stop criteria, phone notifications |
 | [adaptation.md](adaptation.md) | Model roles (A/B/C), glossary learned from corrections, few-shot with your crops (incl. cost), LoRA flywheel |
 | [pilot.md](pilot.md) | How to run the pilot benchmark (`pilot/run.py`, `pilot/eval.py`) and read its scores |
+| [ground-truth.md](ground-truth.md) | How to write the pilot's ground truth: steps and transcription conventions |
 | [todo.md](todo.md) | Open decisions and the step-by-step plan |
 
 ## TL;DR recommendation

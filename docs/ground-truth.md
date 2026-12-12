@@ -1,0 +1,108 @@
+# Writing the ground truth
+
+The ground truth is the correct transcription of a test page, written by hand. `just eval` scores every
+reader against it, so it decides which models to use for a stack of notes. These pages are also the
+**holdout** ([adaptation.md](adaptation.md)): never used as few-shot examples or for training, only for
+measuring. The steps are the same for the first pilot and for any later stack (another course, another
+handwriting): scan a sample, run the readers, write its ground truth, score.
+
+Ground truth stays local: `pilot/truth/` is git-ignored (except the synthetic test pages), because it
+contains the content of real notes.
+
+## Before you start
+
+- The sample's scans are in `pilot/scans/`, and the readers have run on them (`just run <reader>`,
+  [pilot.md](pilot.md#steps)). The more readers ran, the better the suggested drafts.
+- Page names: every page has a name like `<scan>-p003` (for PDFs) or the image's file name. The upright
+  page image is `pilot/cache/<page>.png`, the truth file will be `pilot/truth/<page>.md`.
+- An editor that shows an image and Markdown side by side (e.g. Zed).
+
+## Steps
+
+1. **Pick the pages.** About 10, covering every kind of content in the stack: neat and messy
+   handwriting, dense formulas, a table, code, a drawing, a printed page with handwriting on it. Blank
+   pages have no draft and nothing to score. More pages make the ranking more reliable. Below, `--pages`
+   selects them by name, e.g. `--pages 'p-test*'` (a glob; without it: all pages).
+
+2. **Choose a draft for each page.** Copying one reader's output and correcting it is much faster
+   than typing. Open the comparison of all readers' outputs:
+   ```bash
+   just truth-compare --pages 'p-test*'
+   ```
+   It writes `pilot/cache/compare.html` and prints how to open it. Each page shows its image next to all
+   readers' outputs, the suggested one first (★). Switch readers with the buttons or ← → while the mouse
+   is over the page; formulas render if the KaTeX library loads from its CDN (only the library is
+   fetched, your text stays local). Look at least at the pages marked *"weak: readers disagree a lot"*.
+
+   The suggestion is the reader whose output agrees most with the other readers (their mistakes differ,
+   so the output closest to all of them is usually the cleanest). It also rotates between readers:
+   errors you miss while correcting count in favor of the reader the draft came from, so no reader is
+   suggested for more than its even share + 1 pages (`--max-per-reader` changes that).
+
+   On each page, press **Enter** (or "choose this") on the closest output: the page collapses and the
+   next open one follows, so the open pages are the ones left to check (click a collapsed page to look
+   again, "undo" reopens it). The panel at the bottom right counts the chosen pages, lists every page
+   where you chose against the suggestion and shows one command for all of them. The browser keeps your choices across reloads where it allows storage for local files.
+
+3. **Copy the drafts** with the command from the panel, e.g.:
+   ```bash
+   just truth-draft --pages 'p-test*' --pick p-test-p003=qwen3-vl-8b --pick p-test-p011=glm-ocr
+   ```
+   Pages without a pick get the suggestion shown in the comparison; `just truth-draft --pages 'p-test*'`
+   alone accepts all suggestions. Which reader each page came from goes into `pilot/truth/SOURCES.txt`,
+   so the bias can be checked later. Existing truth files are never overwritten, so it's safe to run
+   again after adding pages. To replace a draft later, choose another reader for that page in a fresh
+   comparison: the panel's command then carries `--force`, which replaces only the picked pages' files
+   (and the corrections in them). `--readers a,b` limits both commands to some readers. Apple Vision is
+   left out by default: plain text without formulas is a poor draft.
+
+4. **Correct each draft against the image**, line by line, following the conventions below. Read what
+   is *written*, not what is *meant*: a reader that "fixes" a mistake of the author's is wrong.
+   `just truth-compare` again shows your corrected file next to the image and the readers.
+
+5. **Read each page a second time**, ideally on another day. A plausible but wrong formula is easy to
+   miss on the first pass, and a mistake in the truth punishes every reader that got it right.
+
+6. **Score:**
+   ```bash
+   just eval -v --pages 'p-test*'
+   ```
+   A page where *every* reader scores badly is worth one more look: often the truth has a mistake there,
+   or a convention below was applied inconsistently.
+
+## Conventions
+
+Which convention doesn't matter much. Applying it the same way on every page does. The scorer compares
+characters, so every inconsistency counts as an error for some readers. The forgiving rules below
+(whitespace, LaTeX spellings, figure descriptions, Markdown syntax) apply to `cer_text`, `cer_math` and
+`cer_code`; `cer_all` compares the raw page, so read the split columns first.
+
+| Content | Write it as | Why / note |
+|---------|-------------|------------|
+| Text | As written: spelling, abbreviations (`unabh.`), umlauts, punctuation. Don't expand or correct. | Readers that "improve" the text must not get credit for it. |
+| Line breaks within a paragraph | Don't matter. Separate paragraphs with a blank line. | All whitespace is normalized before scoring. |
+| Headings | `#`, `##`, … for titles and underlined or boxed headings. | `cer_all` counts the `#`, `cer_text` ignores it. |
+| Bold, underline, colors | Leave out (except headings). | Readers can't agree on emphasis in handwriting. |
+| Lists | `- item` or `1. item`, as the page numbers them. | |
+| Inline formula | `$…$` | |
+| Formula on its own line | `$$…$$`, one block per line; matrices as `\begin{pmatrix}…\end{pmatrix}`. | |
+| Words next to a formula | Outside the `$`, as prose (`für alle $n \ge N$`); inside only with `\text{…}` if they're clearly part of the formula. | Words inside vs. outside math show up as errors in both `cer_text` and `cer_math`. |
+| LaTeX spelling | Anything standard. `\ge`/`\geq`, `\epsilon`/`\varepsilon`, `\frac`/`\dfrac`, spacing commands, `\left`/`\right` count as equal in `cer_math`. | `norm_math` in `pilot/eval.py`. |
+| Arrows and symbols in prose | As Unicode (`→`, `⇒`, `≤`) outside formulas; as LaTeX inside. | |
+| Code | Fenced (```` ``` ````), indentation exactly as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. |
+| Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. |
+| Drawing, diagram, graph | `[FIGURE: short description]`, labels inside the drawing go into the description. | Ignored by `cer_text`; the description is for you. |
+| Crossed-out text | Leave out. | |
+| Margin notes | Where they belong in the reading order (after the paragraph they refer to), otherwise at the end. | |
+| Unreadable | Your best guess. Only if there's no guess at all: `[?]`. | `[?]` counts as an error for every reader, so use it rarely. |
+| Page numbers | Leave out. Other header or footer text the author wrote: keep. | |
+
+## Notes
+
+- **dpi/color variants** (`pilot/masters/`) share one truth file: `truth/<page>.md` is used for all
+  `<page>@300-gray` etc.
+- The scores compare whole pages, so reading order counts too. A margin note placed elsewhere than in the
+  truth costs a reader points without being wrong; that's fine for ranking, but don't read the CER as
+  "share of wrong characters" ([pilot.md](pilot.md#reading-the-scores)).
+- Changing a convention later means going through all truth pages again, so settle doubtful cases early
+  and add them to the table above.
