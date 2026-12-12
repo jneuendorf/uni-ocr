@@ -40,7 +40,11 @@ MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|q
 # \ge/\geq, \le/\leq, \ne/\neq, \to/\rightarrow, \lbrace/\{ are true aliases (LaTeX's fontmath.ltx:
 # \let\ge=\geq), so they cannot change meaning. \varepsilon/\epsilon, \varphi/\phi and \dfrac/\tfrac are
 # glyph/size variants of the same symbol: ignored when *scoring*; the pipeline keeps the author's variant.
+# \mbox/\hbox/\textrm put upright text in a formula just like \text (TexTeller writes \mbox).
 MATH_SYNONYMS = {
+    r"\mbox": r"\text",
+    r"\hbox": r"\text",
+    r"\textrm": r"\text",
     r"\varepsilon": r"\epsilon",
     r"\varphi": r"\phi",
     r"\geq": r"\ge",
@@ -203,6 +207,7 @@ def selftest() -> None:
     )
     assert s["cer_math"] == 0.0 and s["umlaut_words"] == 0.0 and 0 < (s["cer_text"] or 0) < 0.05, s
     assert norm_math(r"\varepsilon \geq 0, \leq") == norm_math(r"\epsilon\ge 0,\le")
+    assert norm_math(r"2^{\#\mbox{a}}") == norm_math(r"2^{\# \text{a}}")
     assert norm_math(r"\geqslant") != norm_math(r"\ge slant")  # no partial-command rewrites
     # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
     assert word_recall(unicodedata.normalize("NFD", "Häufungspunkt"), "Häufungspunkt") == 1.0
