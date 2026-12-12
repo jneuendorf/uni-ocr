@@ -29,6 +29,7 @@ test:
     uv run python -m pilot.run --selftest
     uv run python -m pilot.doclang
     uv run python -m pilot.truth --selftest
+    uv run python -m pilot.texteller --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor *args:

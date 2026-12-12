@@ -1,7 +1,8 @@
-"""Second opinion for formulas: re-read the formula blocks of a layout run with TexTeller.
+r"""Second opinion for formulas: re-read the formula blocks of a layout run with TexTeller.
 
     uv run --group texteller python -m pilot.texteller RUN [--force]   # or: just texteller RUN
     e.g. RUN = paddleocr-vl+layout
+    uv run python -m pilot.texteller --selftest
 
 TexTeller (image -> LaTeX, Apache-2.0) is the planned reader C for formulas (docs/adaptation.md).
 It takes every block of runs/RUN/<page>.json, replaces the formula blocks' text with TexTeller's
@@ -10,12 +11,16 @@ Each formula block in the new .json keeps the layout model's reading as `base_te
 
 It runs with PyTorch (the `texteller` dependency group): onnxruntime has no wheels for this Python
 yet, and mlx-vlm doesn't support its architecture (ViT encoder + TrOCR decoder).
+
+TexTeller writes text inside formulas as \mbox{...}, which KaTeX (the review preview) rejects; it's
+rewritten to \text{...}, which means the same and every later tool understands.
 """
 
 import argparse
 import importlib
 import json
 import math
+import re
 import sys
 import time
 from collections import Counter
@@ -32,6 +37,13 @@ REVISION = "7b96df06b9d81cdb129c3bef68b7250bc3e2b0ea"  # pinned like pilot.run.M
 SIZE = 448
 MEAN, STD = 0.9545467, 0.15394445
 MAX_TOKENS = 1024
+# text boxes KaTeX doesn't know; \text is the same upright text
+TEXT_BOX_RE = re.compile(r"\\[mh]box(?![a-zA-Z])")
+
+
+def clean_latex(text: str) -> str:
+    r"""TexTeller's LaTeX in the dialect the pipeline stores: \mbox/\hbox -> \text."""
+    return TEXT_BOX_RE.sub(r"\\text", text).strip()
 
 
 def preprocess(im: Image.Image) -> np.ndarray:
@@ -93,14 +105,19 @@ class TexTeller:
         )
         lps = [float(s) for s in scores[0] if math.isfinite(float(s))]
         text = tok.decode(out.sequences[0], skip_special_tokens=True)
-        return text.strip(), lps
+        return clean_latex(text), lps
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("run", help="a layout run in pilot/runs, e.g. paddleocr-vl+layout")
+    ap.add_argument("run", nargs="?", help="a layout run in pilot/runs, e.g. paddleocr-vl+layout")
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
+    ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+    if not args.run:
+        ap.error("RUN is required")
     src = PILOT / "runs" / args.run
     out_dir = PILOT / "runs" / f"{args.run}+texteller"
     pages = sorted(src.glob("*.json"))
@@ -148,6 +165,12 @@ def main() -> None:
         (out_dir / f"{page.stem}.md").write_text("\n\n".join(parts) + "\n")
         (out_dir / page.name).write_text(json.dumps(new, indent=2) + "\n")
         print(f"{page.stem}: {n} formula block(s), {secs}s")
+
+
+def selftest() -> None:
+    assert clean_latex(r" 2^{\# \mbox{Tm}\cdot\hbox {x}} ") == r"2^{\# \text{Tm}\cdot\text {x}}"
+    assert clean_latex(r"\mboxed") == r"\mboxed"  # only the whole command
+    print("selftest ok")
 
 
 if __name__ == "__main__":
