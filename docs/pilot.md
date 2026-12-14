@@ -125,7 +125,7 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
 
 | Column | Meaning |
 |--------|---------|
-| `cer_all` | Character error rate over the whole page (edits ÷ truth length). Lower is better; 0 = perfect. |
+| `cer_all` | Character error rate over the whole page (edits ÷ truth length). Lower is better; 0 = perfect. Capped at 100% per page, so one repetition loop can't swamp the mean. |
 | `cer_all_others` | `cer_all` on only the pages whose truth was drafted from another model family (`pilot/truth/SOURCES.txt`), page count in parentheses. A draft keeps some of its reader's choices, so that reader scores too well on its own drafts; if it also wins here, the lead is real. |
 | `cer_text` | Same, prose only (math, code, Markdown syntax removed). |
 | `cer_math` | Same, on the concatenated LaTeX. Spacing commands are ignored, and equivalent spellings (`\ge`/`\geq`, `\epsilon`/`\varepsilon`, …) count as equal. |

@@ -7,7 +7,8 @@
 
 Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc. (Markdown, math as $...$ / $$...$$, code fenced).
 Model output: pilot/runs/<model>/<page>.md (+ .json from run.py).
-Lower CER is better; 0 = perfect.
+Lower CER is better; 0 = perfect, 100% = as bad as it gets (capped: a repetition loop on a page with
+little text would otherwise score thousands of percent and swamp the mean of all pages).
 
 A truth page drafted from a reader's output keeps some of that reader's choices (line breaks, what
 sits inside $...$, small slips missed while correcting), so that reader scores too well on it.
@@ -98,7 +99,7 @@ def split(md: str) -> tuple[str, str, str]:
 def cer(pred: str, truth: str) -> float | None:
     if not truth:
         return None if not pred else 1.0
-    return Levenshtein.distance(pred, truth) / len(truth)
+    return min(1.0, Levenshtein.distance(pred, truth) / len(truth))
 
 
 def word_recall(pred: str, truth: str, umlaut_only: bool = False) -> float | None:
@@ -232,6 +233,8 @@ def selftest() -> None:
         == 1.0
     )
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    # a loop far longer than the truth scores 100%, not thousands
+    assert score("ab " * 1000, "ab")["cer_all"] == 1.0
     # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
     circled = "① Laplace\n② Poisson, aus ② folgt"
     assert score(circled, "1. Laplace\n2) Poisson, aus (2) folgt")["cer_text"] == 0.0
