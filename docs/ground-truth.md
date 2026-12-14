@@ -74,6 +74,13 @@ contains the content of real notes.
 
 ## Conventions
 
+**Format: Markdown with LaTeX math, nothing else.** No Typst (not even ```` ```typst ```` blocks), no
+HTML, no Unicode bullets (`•`). The truth is what a perfect reader would output, and readers output
+Markdown + LaTeX: anything else counts as an error for every reader. Content that only Typst could
+express goes in as the readers would write it: drawings, function graphs and automata as
+`[FIGURE: …]`, merged table cells as empty cells. ```` ```typst ```` blocks belong to the later
+pipeline, where reviewers may use them ([pipeline.md](pipeline.md#content-format-markdown--latex)).
+
 Which convention doesn't matter much. Applying it the same way on every page does. The scorer compares
 characters, so every inconsistency counts as an error for some readers. The forgiving rules below
 (whitespace, LaTeX spellings, figure descriptions, Markdown syntax) apply to `cer_text`, `cer_math` and
