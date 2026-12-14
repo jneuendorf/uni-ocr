@@ -32,6 +32,21 @@ PILOT = Path(__file__).parent
 MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.DOTALL)
 CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 GERMAN_RE = re.compile(r"[äöüÄÖÜß]")
+# Numbering: circled numbers (①..⑳, as handwritten), "1.", "1)" and "(1)" are the same label, so at
+# a line start all become "1. " and elsewhere a circled number becomes "(1)". Only the number counts.
+CIRCLED = "".join(chr(0x2460 + i) for i in range(20))  # ①..⑳
+LIST_NUM_RE = re.compile(rf"^([ \t]*)(?:\((\d+)\)|(\d+)[.)]|([{CIRCLED}]))[ \t]+", re.MULTILINE)
+
+
+def norm_numbering(md: str) -> str:
+    def label(m: re.Match) -> str:
+        n = m[2] or m[3] or str(CIRCLED.index(m[4]) + 1)
+        return f"{m[1]}{n}. "
+
+    md = LIST_NUM_RE.sub(label, md)
+    return re.sub(f"[{CIRCLED}]", lambda m: f"({CIRCLED.index(m[0]) + 1})", md)
+
+
 # LaTeX that changes spacing/sizing but not meaning
 MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|qquad)|\s+")
 
@@ -74,7 +89,7 @@ def split(md: str) -> tuple[str, str, str]:
     code = " ".join(CODE_RE.findall(md))
     md = CODE_RE.sub(" ", md)
     math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
-    prose = MATH_RE.sub(" ", md)
+    prose = norm_numbering(MATH_RE.sub(" ", md))
     prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose), norm_math(math), norm(code)
@@ -217,6 +232,12 @@ def selftest() -> None:
         == 1.0
     )
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
+    circled = "① Laplace\n② Poisson, aus ② folgt"
+    assert score(circled, "1. Laplace\n2) Poisson, aus (2) folgt")["cer_text"] == 0.0
+    assert score("(1) Laplace", "1. Laplace")["cer_text"] == 0.0
+    assert (score("③ Laplace", "1. Laplace")["cer_text"] or 0) > 0
+    assert (score("- Laplace", "1. Laplace")["cer_text"] or 0) > 0  # a lost number still counts
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
     # pages drafted from the same family don't count for cer_all_others

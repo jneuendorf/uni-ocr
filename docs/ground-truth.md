@@ -99,7 +99,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Line breaks within a paragraph | Don't matter. Separate paragraphs with a blank line. | All whitespace is normalized before scoring. |
 | Headings | `#`, `##`, … for titles and underlined or boxed headings. | `cer_all` counts the `#`, `cer_text` ignores it. |
 | Bold, underline, colors | Leave out (except headings). | Readers can't agree on emphasis in handwriting. |
-| Lists | `- item` or `1. item`, as the page numbers them. | |
+| Lists | `- item` or `1. item`, as the page numbers them. Circled numbers (①, ②) as `1.`, `2.`; a reference to one in the text as `(2)`. | `cer_text` counts `①`, `1.`, `1)` and `(1)` as equal, so a reader isn't penalized for either style; a wrong or missing number still counts. |
 | Inline formula | `$…$` | |
 | Formula on its own line | `$$…$$`, one block per line; matrices as `\begin{pmatrix}…\end{pmatrix}`. | |
 | Words next to a formula | Outside the `$`, as prose (`für alle $n \ge N$`); inside only with `\text{…}` if they're clearly part of the formula. | Words inside vs. outside math show up as errors in both `cer_text` and `cer_math`. |
