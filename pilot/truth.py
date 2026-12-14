@@ -254,6 +254,8 @@ h2 button {{ margin-left: 8px; font-size: 12px; cursor: pointer; }}
 .meta {{ color: #666; margin-bottom: 4px; font-family: system-ui, sans-serif; }}
 .flag {{ color: #b00; }}
 button.choose {{ padding: 1px 8px; cursor: pointer; }}
+button.choose.replace {{ padding: 0 6px; font-size: 11px; color: #b00; background: none;
+  border: 1px solid #d99; border-radius: 3px; }}
 #result {{ position: fixed; right: 12px; bottom: 12px; z-index: 3; width: min(640px, 90vw);
   max-height: 45vh; overflow: auto; background: #fff; border: 2px solid #2a7; border-radius: 6px;
   padding: 8px 12px; box-shadow: 0 2px 12px #0003; }}
@@ -264,9 +266,11 @@ button.choose {{ padding: 1px 8px; cursor: pointer; }}
   margin: 4px 0; user-select: all; }}
 .warn {{ color: #b00; }}
 </style></head><body data-cmd="{cmd}">
-<header>{count} page(s). Choose the closest draft per page: <b>Enter</b> or "choose this" picks the
-reader shown, collapses the page and moves on to the next open one (click a collapsed page to look
-again). ← → switch reader in the page under the mouse; ★ = suggested. The panel at the bottom
+<header>{count} page(s). <b>Pages without truth:</b> choose the closest draft, <b>Enter</b> or
+"choose this" picks the reader shown. <b>Pages with truth:</b> check your file against the image,
+<b>Enter</b> or "mark corrected" on the truth tab marks it done (kept in this browser only; files are
+not changed). Either collapses the page and moves on to the next open one (click a collapsed page to
+look again). ← → switch reader in the page under the mouse; ★ = suggested. The panel at the bottom
 right collects your choices into one command. Formulas render if the KaTeX CDN loads (only the
 library is fetched; your text stays local).</header>
 {sections}
@@ -298,7 +302,7 @@ const entryOf = sec => {{
   return valid ? c : null;
 }};
 const choiceOf = sec => entryOf(sec)?.reader ?? fallback(sec);
-const label = (sec, reader) => reader || "your truth file";
+const label = (sec, reader) => !sec.dataset.truth ? reader : reader ? "replace draft with " + reader : "corrected";
 function render() {{
   const rows = [], picks = [];
   let overwrite = false;
@@ -323,9 +327,16 @@ function render() {{
       `<td>→</td><td><b>${{esc(now)}}</b></td></tr>`);
   }}
   const todo = sections.filter(s => !s.dataset.truth).length;
+  const truths = sections.length - todo;
+  const count = f => sections.filter(f).length;
+  const chosen = count(s => !s.dataset.truth && entryOf(s));
+  const corrected = count(s => s.dataset.truth && entryOf(s)?.reader === "");
   const box = document.querySelector("#result div");
-  document.querySelector("#result summary").textContent =
-    `${{done}} of ${{sections.length}} page(s) chosen · ${{rows.length}} differ from the default`;
+  const parts = [];
+  if (todo) parts.push(`${{chosen}} of ${{todo}} draft(s) chosen`);
+  if (truths) parts.push(`${{corrected}} of ${{truths}} truth file(s) marked corrected`);
+  parts.push(`${{rows.length}} differ from the default`);
+  document.querySelector("#result summary").textContent = parts.join(" · ");
   let html = rows.length ? `<table>${{rows.join("")}}</table>` :
     "<p>All pages use the default (suggestion, or your truth file).</p>";
   if (todo || picks.length) {{
@@ -387,7 +398,12 @@ sections.forEach(s => s.onmouseenter = () => hovered = s);
 document.onkeydown = e => {{
   if (!hovered || hovered.classList.contains("done") || e.target.closest("#result")) return;
   const btns = tabsOf(hovered);
-  if (e.key === "Enter") return choose(hovered, btns[+hovered.dataset.i].dataset.reader);
+  if (e.key === "Enter") {{
+    const reader = btns[+hovered.dataset.i].dataset.reader;
+    // on a page with truth, Enter only marks the truth corrected; replacing it needs the button
+    if (!hovered.dataset.truth || reader === "") choose(hovered, reader);
+    return;
+  }}
   if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
   const i = (+hovered.dataset.i + (e.key === "ArrowRight" ? 1 : btns.length - 1)) % btns.length;
   btns[i].click();
@@ -416,14 +432,21 @@ def section(page: str, cands: list[Candidate], pick: Candidate | None, sources: 
     esc = html.escape
     truth = TRUTH / f"{page}.md"
     shown = sorted(cands, key=lambda c: (c is not pick, -c.agreement))
-    choose = '<button class="choose">choose this</button>'
+    has_truth = truth.exists()
+    choose = (
+        '<button class="choose replace" title="--pick … --force: your corrections in the truth '
+        'file are lost">replace draft with this</button>'
+        if has_truth
+        else '<button class="choose">choose this</button>'
+    )
     tabs, outs = [], []
-    if truth.exists():  # the truth in progress first, to check it against the image
+    if has_truth:  # the truth in progress first, to check it against the image
         tabs.append('<button data-reader="">truth</button>')
         src = sources.get(page, "?")
         outs.append(
             f'<div class="out"><div class="meta">pilot/truth/{esc(page)}.md (draft from '
-            f"{esc(src)}) · {choose} (keep it)</div>{esc(truth.read_text())}</div>"
+            f'{esc(src)}) · <button class="choose">mark corrected</button></div>'
+            f"{esc(truth.read_text())}</div>"
         )
     for c in shown:
         star = " ★" if c is pick else ""
@@ -434,11 +457,11 @@ def section(page: str, cands: list[Candidate], pick: Candidate | None, sources: 
             f"</div>{esc(c.text)}</div>"
         )
     image = (page_image(page, shown) or CACHE / f"{page}.png").stem
-    status = "truth exists" if truth.exists() else f"suggested: {pick.reader}" if pick else ""
-    if pick and not truth.exists() and pick.agreement < WEAK_AGREEMENT:
+    status = "truth exists" if has_truth else f"suggested: {pick.reader}" if pick else ""
+    if pick and not has_truth and pick.agreement < WEAK_AGREEMENT:
         status += " (weak: readers disagree a lot, compare by eye)"
     suggested = pick.reader if pick else ""
-    data = ' data-truth="1"' if truth.exists() else f' data-suggested="{esc(suggested)}"'
+    data = ' data-truth="1"' if has_truth else f' data-suggested="{esc(suggested)}"'
     return (
         f'<section id="{esc(page)}"{data}><h2>{esc(page)} <small>{esc(status)}</small> '
         '<span class="mark"></span></h2>'

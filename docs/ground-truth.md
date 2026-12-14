@@ -51,9 +51,9 @@ contains the content of real notes.
    Pages without a pick get the suggestion shown in the comparison; `just truth-draft --pages 'p-test*'`
    alone accepts all suggestions. Which reader each page came from goes into `pilot/truth/SOURCES.txt`,
    so the bias can be checked later. Existing truth files are never overwritten, so it's safe to run
-   again after adding pages. To replace a draft later, choose another reader for that page in a fresh
-   comparison: the panel's command then carries `--force`, which replaces only the picked pages' files
-   (and the corrections in them). `--readers a,b` limits both commands to some readers. Apple Vision is
+   again after adding pages. To replace a draft later, press "replace draft with this" on another reader
+   in a fresh comparison: the panel's command then carries `--force`, which replaces only the picked
+   pages' files (and the corrections in them). `--readers a,b` limits both commands to some readers. Apple Vision is
    left out by default: plain text without formulas is a poor draft.
 
 4. **Correct each draft against the image**, line by line, following the conventions below. Read what
@@ -62,7 +62,10 @@ contains the content of real notes.
    ```bash
    just truth-compare --pages 'p-test*'
    ```
-   It also prints each truth file's path next to its page image, to open them side by side.
+   It also prints each truth file's path next to its page image, to open them side by side. On pages
+   with a truth file, **Enter** or "mark corrected" on the truth tab collapses the page, so the open
+   pages are the ones left to check. That mark lives in the browser only and changes no file. Enter does
+   nothing on a reader's tab there: replacing a draft takes the small red button, on purpose.
 
 5. **Read each page a second time**, ideally on another day. A plausible but wrong formula is easy to
    miss on the first pass, and a mistake in the truth punishes every reader that got it right.
