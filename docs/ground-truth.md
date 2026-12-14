@@ -58,7 +58,11 @@ contains the content of real notes.
 
 4. **Correct each draft against the image**, line by line, following the conventions below. Read what
    is *written*, not what is *meant*: a reader that "fixes" a mistake of the author's is wrong.
-   `just truth-compare` again shows your corrected file next to the image and the readers.
+   Run the comparison again to see your corrected file next to the image and the readers:
+   ```bash
+   just truth-compare --pages 'p-test*'
+   ```
+   It also prints each truth file's path next to its page image, to open them side by side.
 
 5. **Read each page a second time**, ideally on another day. A plausible but wrong formula is easy to
    miss on the first pass, and a mistake in the truth punishes every reader that got it right.

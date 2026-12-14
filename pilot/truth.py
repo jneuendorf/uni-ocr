@@ -401,6 +401,17 @@ window.addEventListener("load", () => window.renderMathInElement && renderMathIn
 """
 
 
+def page_image(page: str, cands: list[Candidate]) -> Path | None:
+    """The page's rendered image in the cache; a variant's if the master has none."""
+    stems = (page, *(c.stem for c in cands))
+    return next((CACHE / f"{s}.png" for s in stems if (CACHE / f"{s}.png").exists()), None)
+
+
+def rel(path: Path) -> str:
+    """Path relative to the repository, as typed in a terminal there."""
+    return str(path.relative_to(PILOT.parent))
+
+
 def section(page: str, cands: list[Candidate], pick: Candidate | None, sources: dict) -> str:
     esc = html.escape
     truth = TRUTH / f"{page}.md"
@@ -422,9 +433,7 @@ def section(page: str, cands: list[Candidate], pick: Candidate | None, sources: 
             f'<div class="out"><div class="meta">agreement {c.agreement:.2f}{flag} · {choose}'
             f"</div>{esc(c.text)}</div>"
         )
-    image = next(
-        (s for s in (page, *(c.stem for c in shown)) if (CACHE / f"{s}.png").exists()), page
-    )
+    image = (page_image(page, shown) or CACHE / f"{page}.png").stem
     status = "truth exists" if truth.exists() else f"suggested: {pick.reader}" if pick else ""
     if pick and not truth.exists() and pick.agreement < WEAK_AGREEMENT:
         status += " (weak: readers disagree a lot, compare by eye)"
@@ -450,6 +459,13 @@ def cmd_compare(args: argparse.Namespace) -> None:
     cmd = html.escape(draft_command(args))
     out.write_text(PAGE_HTML.format(count=len(pages), sections=body, cmd=cmd))
     print(f"{len(pages)} page(s), {len(picks)} without truth. Open it with:\n  open {out}")
+    pairs = [(TRUTH / f"{p}.md", page_image(p, c)) for p, c in pages.items()]
+    pairs = [(t, i) for t, i in pairs if t.exists()]
+    if pairs:
+        print("Truth files and their page images:")
+        width = max(len(rel(t)) for t, _ in pairs)
+        for t, i in pairs:
+            print(f"  {rel(t):<{width}}  {rel(i) if i else '(no image in pilot/cache)'}")
 
 
 def selftest() -> None:
