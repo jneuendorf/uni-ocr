@@ -19,6 +19,10 @@ parentheses. If a reader wins there as well, its lead is not an artifact of the 
 cer_blocks ignores the reading order: the page's blocks (separated by blank lines) are matched in
 any order, with the forgiving rules of cer_text/cer_math/cer_code. order reports the reading order
 on its own (1 = as in the truth). On pages without a natural order (cheat sheets) read cer_blocks.
+
+Guess markers: [?text] in the truth is a guess at faint or damaged writing; it is scored as plain
+text (the marker itself is removed, the content counts like any other), and may contain math:
+[?$m \\cdot r$]. A bare [?] (nothing legible) stays and counts as an error for every reader.
 """
 
 import argparse
@@ -193,6 +197,27 @@ def norm_all(md: str) -> str:
     return norm(TABLE_RULE_RE.sub(" ", md))
 
 
+def unmark(md: str) -> str:
+    """Remove guess markers: [?text] -> text. Brackets inside the guess are matched ([?$[a,b]$]),
+    escaped ones (\\[, \\]) skipped. A bare [?] and an unclosed [? stay as they are."""
+    out, i = [], 0
+    while (start := md.find("[?", i)) != -1:
+        depth, j = 1, start + 2
+        while j < len(md) and depth:
+            if md[j] == "\\":
+                j += 2
+                continue
+            depth += {"[": 1, "]": -1}.get(md[j], 0)
+            j += 1
+        if depth or j == start + 3:  # unclosed, or "[?]"
+            out.append(md[i : start + 2])
+            i = start + 2
+            continue
+        out.append(md[i:start] + md[start + 2 : j - 1])
+        i = j
+    return "".join(out) + md[i:]
+
+
 def norm_code(block: str) -> str:
     """Code with indentation as levels, not widths: 2- and 4-space styles compare equal (handwritten
     widths are a guess), a missing or extra level costs one character per line. Blank lines and
@@ -360,6 +385,7 @@ def block_scores(pred_md: str, truth_md: str) -> tuple[float | None, float | Non
 
 
 def score(pred_md: str, truth_md: str) -> dict[str, float | None]:
+    truth_md = unmark(truth_md)
     (pp, pm, pc), (tp, tm, tc) = split(pred_md), split(truth_md)
     cer_blocks, order = block_scores(pred_md, truth_md)
     return {
@@ -581,6 +607,16 @@ def selftest() -> None:
     # table separator rows of any width are the same for cer_all
     padded = "| a        | b |\n|----------|---|\n| 1        | 2 |"
     assert score("| a | b |\n|---|---|\n| 1 | 2 |", padded)["cer_all"] == 0.0
+    # guess markers: the guess is scored like plain text, math inside included; [?] stays
+    assert unmark("[?Ereignisse] und [?$[a,b]$], [?] bleibt, [?offen") == (
+        "Ereignisse und $[a,b]$, [?] bleibt, [?offen"
+    )
+    assert unmark(r"[?$\{x\]$]") == r"$\{x\]$"
+    guessed = "| hypergeom. | [?$m \\cdot \\frac{r}{n}$] |"
+    assert score("| hypergeom. | $m \\cdot \\frac{r}{n}$ |", guessed) == score(
+        "| hypergeom. | $m \\cdot \\frac{r}{n}$ |", guessed.replace("[?", "").replace("$]", "$")
+    )
+    assert (score("Ereignisse", "[?]")["cer_all"] or 0) > 0
     print("selftest ok")
 
 

@@ -111,7 +111,8 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Drawing, diagram, graph | `[FIGURE: short description]` in the notes' language, labels inside the drawing go into the description as written. | Ignored by `cer_text`. Same language as the page, so a later search for the description finds it. |
 | Crossed-out text | Leave out. | |
 | Margin notes | Where they belong in the reading order (after the paragraph they refer to), otherwise at the end. | |
-| Unreadable | Your best guess. Only if there's no guess at all: `[?]`. | `[?]` counts as an error for every reader, so use it rarely. |
+| Hard to read | Legible: write it normally, however faint. Unsure: your guess in a guess marker, `[?Ereignisse]`, also around math (`[?$m \cdot r$]`). Traces but no guess at all: `[?]`. Gone (washed out, no ink left): leave out, an empty cell in a table. Don't reconstruct from what the formula should be. | A guess scores like plain text: the marker is removed, the content counts. It only marks where the truth is unsure, for a later check. `[?]` counts as an error for every reader, so use it rarely. |
+| Cut off (scan edge, torn) | What's visible, nothing added. If that leaves LaTeX broken, close the open `{`, `\left`, `\begin{…}` with nothing in it: `\frac{r}{` → `\frac{r}{}`. An open `(` is valid LaTeX and stays: `P(B`. | Closing braces is structure, not content; a reader that completes the formula from knowledge gets no credit. |
 | Page numbers | Leave out. Other header or footer text the author wrote: keep. | |
 
 ## Notes
