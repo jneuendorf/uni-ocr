@@ -171,7 +171,41 @@ def order_scripts(m: str) -> str:
 DOT_CHARS = {"...": r"\ldots ", "…": r"\ldots ", "⋯": r"\cdots "}
 
 
+# alignment environments only lay out lines: aligned and separate formulas are the same content
+ALIGN_ENV_RE = re.compile(
+    r"\\(?:begin|end)\{(?:aligned|alignedat|align|alignat|gathered|gather|split|eqnarray)\*?\}"
+    r"(?:\{\d+\})?"
+)
+
+
+def strip_alignment(m: str) -> str:
+    """Drop alignment environments and their & and \\\\ (line break); inside a matrix, array or
+    cases they separate cells and stay. An escaped \\& is a literal ampersand and stays too."""
+    m = ALIGN_ENV_RE.sub(" ", m)
+    out, depth, i = [], 0, 0
+    while i < len(m):
+        if m.startswith("\\\\", i):
+            if depth:
+                out.append("\\\\")
+            i += 2
+        elif m[i] == "\\":
+            name = re.match(r"\\([a-zA-Z]+|.?)", m[i:])
+            cmd = name.group(0) if name else "\\"
+            depth += {"\\begin": 1, "\\end": -1}.get(cmd, 0)
+            out.append(cmd)
+            i += len(cmd)
+        elif m[i] == "&":
+            if depth:
+                out.append("&")
+            i += 1
+        else:
+            out.append(m[i])
+            i += 1
+    return "".join(out)
+
+
 def norm_math(m: str) -> str:
+    m = strip_alignment(m)
     for k, v in DOT_CHARS.items():
         m = m.replace(k, v)
     for k in sorted(MATH_SYNONYMS, key=len, reverse=True):
@@ -545,6 +579,13 @@ def selftest() -> None:
     # sizing commands go, commands that merely start with left/big/mid stay whole
     kept = r"\bigcup\bigoplus\leftarrow\rightarrowtail\midpoint"
     assert norm_math(kept) == kept, norm_math(kept)
+    # alignment is layout: aligned lines equal separate formulas; matrix cells keep & and \\\\
+    aligned = r"\begin{aligned} a &= b \\ &\Rightarrow c \end{aligned}"
+    assert norm_math(aligned) == norm_math(r"a = b \Rightarrow c"), norm_math(aligned)
+    assert norm_math(r"a \& b") != norm_math("a b")
+    matrix = r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}"
+    assert norm_math(matrix) != norm_math(r"\begin{pmatrix} 12 34 \end{pmatrix}")
+    assert "&" in norm_math(rf"\begin{{aligned}} x &= {matrix} \end{{aligned}}")
     for a, b, equal in math_cases:
         assert (norm_math(a) == norm_math(b)) == equal, (a, b, norm_math(a), norm_math(b))
     # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
