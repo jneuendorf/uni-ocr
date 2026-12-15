@@ -141,16 +141,34 @@ def norm(s: str) -> str:
 TABLE_RULE_RE = re.compile(r"^(?=[^\n]*\|)(?=[^\n]*-)[ \t|:-]+$", re.MULTILINE)
 
 
+def norm_code(block: str) -> str:
+    """Code with indentation as levels, not widths: 2- and 4-space styles compare equal (handwritten
+    widths are a guess), a missing or extra level costs one character per line. Blank lines and
+    trailing spaces don't count; other whitespace runs become one space."""
+    lines, stack = [], [0]
+    for line in block.expandtabs(4).splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        width = len(line) - len(line.lstrip())
+        while width < stack[-1]:
+            stack.pop()
+        if width > stack[-1]:
+            stack.append(width)
+        lines.append("\t" * (len(stack) - 1) + re.sub(r"\s+", " ", text))
+    return "\n".join(lines)
+
+
 def split(md: str) -> tuple[str, str, str]:
     """-> (prose, math, code); each part normalized for comparison."""
     md = unicodedata.normalize("NFC", md)
-    code = " ".join(CODE_RE.findall(md))
+    code = "\n".join(norm_code(b) for b in CODE_RE.findall(md))
     md = CODE_RE.sub(" ", md)
     math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
     prose = norm_numbering(TABLE_RULE_RE.sub(" ", MATH_RE.sub(" ", md)))
     prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
-    return norm(prose), norm_math(math), norm(code)
+    return norm(prose), norm_math(math), code
 
 
 def cer(pred: str, truth: str) -> float | None:
@@ -310,6 +328,11 @@ def selftest() -> None:
         == 1.0
     )
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    # code indentation counts by level: 2 vs 4 spaces is equal, a lost level is not
+    two = "```\nif a:\n  if b:\n    f()\n\ng()\n```"
+    assert score(two, "```\nif a:\n    if b:\n        f()\ng()  \n```")["cer_code"] == 0.0
+    assert score(two, "```\nif a:\n\tif b:\n\t\tf()\ng()\n```")["cer_code"] == 0.0
+    assert (score("```\nif a:\nf()\n```", "```\nif a:\n  f()\n```")["cer_code"] or 0) > 0
     # a table's separator row is formatting: spacing and alignment colons don't count
     table = "| a | b |\n|---|---|\n| 1 | 2 |"
     assert score("| a | b |\n| :--- | ---: |\n| 1 | 2 |", table)["cer_text"] == 0.0

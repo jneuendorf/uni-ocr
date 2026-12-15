@@ -105,7 +105,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Words next to a formula | Outside the `$`, as prose (`für alle $n \ge N$`); inside only with `\text{…}` if they're clearly part of the formula. | Words inside vs. outside math show up as errors in both `cer_text` and `cer_math`. |
 | LaTeX spelling | Anything standard. `\ge`/`\geq`, `\epsilon`/`\varepsilon`, `\frac`/`\dfrac`, spacing commands, `\left`/`\right` count as equal in `cer_math`, and so do braces around a single letter, digit or command (`\bigcup_n` = `\bigcup_{n}`, `\frac12` = `\frac{1}{2}`; but `x_{10}` ≠ `x_10`), and sub/superscripts in either order (`x^2_i` = `x_i^2`). | `norm_math` in `pilot/eval.py`. |
 | Arrows and symbols in prose | As Unicode (`→`, `⇒`, `≤`) outside formulas; as LaTeX inside. | |
-| Code | Fenced (```` ``` ````), indentation exactly as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. |
+| Code | Fenced (```` ``` ````), indentation as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. Indentation counts by level, not width: 2 or 4 spaces or a tab are equal, a missing or extra level is an error. Blank lines don't count. |
 | Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. The separator row's spacing and alignment colons (`|---|`, `| :-- |`) don't count. |
 | Drawing, diagram, graph | `[FIGURE: short description]` in the notes' language, labels inside the drawing go into the description as written. | Ignored by `cer_text`. Same language as the page, so a later search for the description finds it. |
 | Crossed-out text | Leave out. | |
