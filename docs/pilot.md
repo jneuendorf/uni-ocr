@@ -125,7 +125,7 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
 
 | Column | Meaning |
 |--------|---------|
-| `cer_all` | Character error rate over the whole page (edits ÷ truth length). Lower is better; 0 = perfect. Capped at 100% per page, so one repetition loop can't swamp the mean. |
+| `cer_all` | Character error rate over the whole page (edits ÷ truth length; whitespace runs and table separator rows normalized). Lower is better; 0 = perfect. Capped at 100% per page, so one repetition loop can't swamp the mean. |
 | `cer_blocks` | CER with the page's blocks (separated by blank lines) matched in **any order**, and the forgiving rules of `cer_text`/`cer_math`/`cer_code`. Swapped blocks cost nothing, wrong characters count fully. A reader that writes two blocks as one, or one as two, isn't charged twice. Never worse than the same comparison in reading order. The fair column for pages without a natural order, like cheat sheets. |
 | `order` | Reading order on its own: the share of matched block pairs that are in the truth's relative order (100% = same order, 0% = reversed). Blocks that hardly match don't count; `—` below two blocks. |
 | `cer_all_others` | `cer_all` on only the pages whose truth was drafted from another model family (`pilot/truth/SOURCES.txt`), page count in parentheses. A draft keeps some of its reader's choices, so that reader scores too well on its own drafts; if it also wins here, the lead is real. |

@@ -187,6 +187,12 @@ def norm(s: str) -> str:
 TABLE_RULE_RE = re.compile(r"^(?=[^\n]*\|)(?=[^\n]*-)[ \t|:-]+$", re.MULTILINE)
 
 
+def norm_all(md: str) -> str:
+    """The whole page for cer_all: whitespace runs as one space, table separator rows dropped
+    (|---| and |------------| are the same table)."""
+    return norm(TABLE_RULE_RE.sub(" ", md))
+
+
 def norm_code(block: str) -> str:
     """Code with indentation as levels, not widths: 2- and 4-space styles compare equal (handwritten
     widths are a guess), a missing or extra level costs one character per line. Blank lines and
@@ -357,7 +363,7 @@ def score(pred_md: str, truth_md: str) -> dict[str, float | None]:
     (pp, pm, pc), (tp, tm, tc) = split(pred_md), split(truth_md)
     cer_blocks, order = block_scores(pred_md, truth_md)
     return {
-        "cer_all": cer(norm(pred_md), norm(truth_md)),
+        "cer_all": cer(norm_all(pred_md), norm_all(truth_md)),
         "cer_blocks": cer_blocks,
         "order": order,
         "cer_text": cer(pp, tp),
@@ -572,6 +578,9 @@ def selftest() -> None:
     assert others(0.1, "paddleocr-vl+layout", "paddleocr-vl@0.5") is None
     assert others(0.1, "qwen3-vl-8b", "glm-ocr") == 0.1
     assert others(0.1, "qwen3-vl-8b", None) == 0.1
+    # table separator rows of any width are the same for cer_all
+    padded = "| a        | b |\n|----------|---|\n| 1        | 2 |"
+    assert score("| a | b |\n|---|---|\n| 1 | 2 |", padded)["cer_all"] == 0.0
     print("selftest ok")
 
 

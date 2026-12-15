@@ -91,7 +91,7 @@ pipeline, where reviewers may use them ([pipeline.md](pipeline.md#content-format
 Which convention doesn't matter much. Applying it the same way on every page does. The scorer compares
 characters, so every inconsistency counts as an error for some readers. The forgiving rules below
 (whitespace, LaTeX spellings, figure descriptions, Markdown syntax) apply to `cer_text`, `cer_math` and
-`cer_code`; `cer_all` compares the raw page, so read the split columns first.
+`cer_code`; `cer_all` compares the raw page (only whitespace runs and table separator rows normalized), so read the split columns first.
 
 | Content | Write it as | Why / note |
 |---------|-------------|------------|
@@ -107,7 +107,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | LaTeX spelling | Anything standard. `\ge`/`\geq`, `\epsilon`/`\varepsilon`, `\frac`/`\dfrac`, `\mid`/`\vert`/`\|`, `\implies`/`\Rightarrow`, `\land`/`\wedge`, `\dots`/`\ldots`/`...`, spacing commands, delimiter sizes (`\left(`, `\big(`, `\Bigl(` … = `(`) count as equal in `cer_math` (`\cdots`/`\ldots` don't), and so do braces around a single letter, digit or command (`\bigcup_n` = `\bigcup_{n}`, `\frac12` = `\frac{1}{2}`; but `x_{10}` ≠ `x_10`), and sub/superscripts in either order (`x^2_i` = `x_i^2`). | `norm_math` in `pilot/eval.py`. |
 | Arrows and symbols in prose | As Unicode (`→`, `⇒`, `≤`) outside formulas; as LaTeX inside. | |
 | Code | Fenced (```` ``` ````), indentation as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. Indentation counts by level, not width: 2 or 4 spaces or a tab are equal, a missing or extra level is an error. Blank lines don't count. |
-| Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. The separator row's spacing and alignment colons (`\|---\|`, `\| :-- \|`) don't count. |
+| Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. The separator row (`\|---\|`, `\| :-- \|`, any width) doesn't count, padding spaces in cells neither. |
 | Drawing, diagram, graph | `[FIGURE: short description]` in the notes' language, labels inside the drawing go into the description as written. | Ignored by `cer_text`. Same language as the page, so a later search for the description finds it. |
 | Crossed-out text | Leave out. | |
 | Margin notes | Where they belong in the reading order (after the paragraph they refer to), otherwise at the end. | |
