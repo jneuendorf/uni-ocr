@@ -103,7 +103,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Inline formula | `$…$` | |
 | Formula on its own line | `$$…$$`, one block per line; matrices as `\begin{pmatrix}…\end{pmatrix}`. | |
 | Words next to a formula | Outside the `$`, as prose (`für alle $n \ge N$`); inside only with `\text{…}` if they're clearly part of the formula. | Words inside vs. outside math show up as errors in both `cer_text` and `cer_math`. |
-| LaTeX spelling | Anything standard. `\ge`/`\geq`, `\epsilon`/`\varepsilon`, `\frac`/`\dfrac`, spacing commands, `\left`/`\right` count as equal in `cer_math`. | `norm_math` in `pilot/eval.py`. |
+| LaTeX spelling | Anything standard. `\ge`/`\geq`, `\epsilon`/`\varepsilon`, `\frac`/`\dfrac`, spacing commands, `\left`/`\right` count as equal in `cer_math`, and so do braces around a single letter, digit or command (`\bigcup_n` = `\bigcup_{n}`, `\frac12` = `\frac{1}{2}`; but `x_{10}` ≠ `x_10`), and sub/superscripts in either order (`x^2_i` = `x_i^2`). | `norm_math` in `pilot/eval.py`. |
 | Arrows and symbols in prose | As Unicode (`→`, `⇒`, `≤`) outside formulas; as LaTeX inside. | |
 | Code | Fenced (```` ``` ````), indentation exactly as written; the language tag doesn't matter. | Unfenced code scores 100% `cer_code`: knowing a block is code matters. |
 | Tables | Markdown table, first row as the header; merged cells left empty. | Same as the readers' converted tables. |
