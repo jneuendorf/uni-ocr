@@ -137,13 +137,17 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip()
 
 
+# a table's separator row (|---|:--:|): pure formatting, its dashes and colons aren't text
+TABLE_RULE_RE = re.compile(r"^(?=[^\n]*\|)(?=[^\n]*-)[ \t|:-]+$", re.MULTILINE)
+
+
 def split(md: str) -> tuple[str, str, str]:
     """-> (prose, math, code); each part normalized for comparison."""
     md = unicodedata.normalize("NFC", md)
     code = " ".join(CODE_RE.findall(md))
     md = CODE_RE.sub(" ", md)
     math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
-    prose = norm_numbering(MATH_RE.sub(" ", md))
+    prose = norm_numbering(TABLE_RULE_RE.sub(" ", MATH_RE.sub(" ", md)))
     prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose), norm_math(math), norm(code)
@@ -306,6 +310,19 @@ def selftest() -> None:
         == 1.0
     )
     assert score("```py\nx = 1\n```", "```python\nx = 1\n```")["cer_code"] == 0.0
+    # a table's separator row is formatting: spacing and alignment colons don't count
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    assert score("| a | b |\n| :--- | ---: |\n| 1 | 2 |", table)["cer_text"] == 0.0
+    assert score("Text - mit Strich", "Text - mit Strich")["cer_text"] == 0.0
+    assert split("a\n\n---\n\nb")[0] == "a --- b"  # a rule without | is not a table row
+    # a loop far longer than the truth scores 100%, not thousands
+    assert score("ab " * 1000, "ab")["cer_all"] == 1.0
+    # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
+    circled = "① Laplace\n② Poisson, aus ② folgt"
+    assert score(circled, "1. Laplace\n2) Poisson, aus (2) folgt")["cer_text"] == 0.0
+    assert score("(1) Laplace", "1. Laplace")["cer_text"] == 0.0
+    assert (score("③ Laplace", "1. Laplace")["cer_text"] or 0) > 0
+    assert (score("- Laplace", "1. Laplace")["cer_text"] or 0) > 0  # a lost number still counts
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
     # pages drafted from the same family don't count for cer_all_others
