@@ -15,6 +15,10 @@ sits inside $...$, small slips missed while correcting), so that reader scores t
 cer_all_others is cer_all on only the pages whose truth was drafted from another model family
 (pilot/truth/SOURCES.txt; pages without an entry count as others'), with the page count in
 parentheses. If a reader wins there as well, its lead is not an artifact of the drafts.
+
+cer_blocks ignores the reading order: the page's blocks (separated by blank lines) are matched in
+any order, with the forgiving rules of cer_text/cer_math/cer_code. order reports the reading order
+on its own (1 = as in the truth). On pages without a natural order (cheat sheets) read cer_blocks.
 """
 
 import argparse
@@ -24,7 +28,10 @@ import re
 import unicodedata
 from pathlib import Path
 
+import numpy as np
 from rapidfuzz.distance import Levenshtein
+from rapidfuzz.process import cdist
+from scipy.optimize import linear_sum_assignment
 
 from pilot.truth import family, read_sources
 
@@ -228,10 +235,131 @@ def word_recall(pred: str, truth: str, umlaut_only: bool = False) -> float | Non
     return sum(w in pred_words for w in words) / len(words)
 
 
+def blocks(md: str) -> list[str]:
+    """The page's blocks (paragraphs, formulas, tables, code: separated by blank lines; a fenced
+    code block stays whole), each normalized like the split scores, empty ones dropped."""
+    out, cur, fence = [], [], False
+    for line in md.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        if not fence and not line.strip():
+            out.append("\n".join(cur))
+            cur = []
+        else:
+            cur.append(line)
+    out.append("\n".join(cur))
+    normalized = (" ".join(part for part in split(b) if part) for b in out)
+    return [b for b in normalized if b]
+
+
+def distances(truth: list[str], pred: list[str]) -> np.ndarray:
+    return cdist(truth, pred, scorer=Levenshtein.distance, dtype=np.int64)
+
+
+def match(d: np.ndarray, lt: np.ndarray, lp: np.ndarray) -> tuple[int, list[tuple[int, int]]]:
+    """Pairs of truth and output blocks with the least total edits, given their distances d and
+    lengths lt, lp; an unmatched block costs its length (missed or made up).
+    -> (total edits, [(truth index, pred index), ...])."""
+    total = int(lt.sum() + lp.sum())
+    if not d.size:
+        return total, []
+    # pairing t with p saves len(t) + len(p) - dist(t, p) edits over leaving both unmatched
+    gain = lt[:, None] + lp[None, :] - d
+    rows, cols = linear_sum_assignment(gain, maximize=True)
+    return total - int(gain[rows, cols].sum()), list(zip(rows.tolist(), cols.tolist(), strict=True))
+
+
+MAX_MERGE_CELLS = 20_000  # truth blocks × output blocks above which merges aren't searched
+
+
+def lens(xs: list[str]) -> np.ndarray:
+    return np.array([len(x) for x in xs], dtype=np.int64)
+
+
+def merged(xs: list[str], i: int) -> list[str]:
+    return [*xs[:i], xs[i] + " " + xs[i + 1], *xs[i + 2 :]]
+
+
+Merge = tuple[list[str], list[str], np.ndarray, np.ndarray, np.ndarray]
+
+
+def merge_pred(truth: list[str], pred: list[str], d: np.ndarray, i: int) -> Merge:
+    """Output blocks i and i+1 as one: -> (truth, pred, distances, truth lengths, pred lengths)."""
+    p = merged(pred, i)
+    nd = np.hstack([d[:, :i], distances(truth, [p[i]]), d[:, i + 2 :]])
+    return truth, p, nd, lens(truth), lens(p)
+
+
+def merge_truth(truth: list[str], pred: list[str], d: np.ndarray, i: int) -> Merge:
+    """Truth blocks i and i+1 as one."""
+    t = merged(truth, i)
+    nd = np.vstack([d[:i], distances([t[i]], pred), d[i + 2 :]])
+    return t, pred, nd, lens(t), lens(pred)
+
+
+def block_scores(pred_md: str, truth_md: str) -> tuple[float | None, float | None]:
+    """-> (cer_blocks, order).
+
+    cer_blocks: CER with blocks matched in any order, so reading order costs nothing and wrong
+    characters still count fully. A reader that writes two blocks as one (or one as two) isn't
+    charged twice: adjacent blocks on either side are merged while that lowers the edits. Block
+    boundaries that don't line up at all (a paragraph split partway, its rest joined to the next)
+    are better compared in reading order, so the result is never worse than that.
+    order: share of matched block pairs in the truth's relative order (1 = same order, 0 = reversed);
+    pairs whose texts differ by half or more don't count, as they hardly match. None below 2 pairs."""
+    truth, pred = blocks(truth_md), blocks(pred_md)
+    length = sum(map(len, truth))
+    if not length:
+        return (None if not pred else 1.0), None
+    d = distances(truth, pred)
+    best, pairs = match(d, lens(truth), lens(pred))
+    # Greedy rounds: each applies every non-overlapping merge (on one side) that saves edits, or else
+    # the single best one, until none does. Huge block counts (a loop writing hundreds of short
+    # blocks) skip the search: merging can't make such output good, and it would take minutes.
+    while len(truth) * len(pred) <= MAX_MERGE_CELLS:
+        found = [
+            (match(*merge_pred(truth, pred, d, i)[2:]), "pred", i) for i in range(len(pred) - 1)
+        ]
+        found += [
+            (match(*merge_truth(truth, pred, d, i)[2:]), "truth", i) for i in range(len(truth) - 1)
+        ]
+        improving = sorted((c, side, i) for (c, _), side, i in found if c < best)
+        if not improving:
+            break
+        side, chosen, taken = improving[0][1], [], set()
+        for _, s_, i in improving:
+            if s_ == side and not {i, i + 1} & taken:
+                chosen.append(i)
+                taken |= {i, i + 1}
+        merge = merge_pred if side == "pred" else merge_truth
+        for attempt in (chosen, chosen[:1]):
+            t, p, nd = truth, pred, d
+            for i in sorted(attempt, reverse=True):  # from the end, so indices stay valid
+                t, p, nd, _, _ = merge(t, p, nd, i)
+            cost, new_pairs = match(nd, lens(t), lens(p))
+            if cost < best:
+                best, pairs, truth, pred, d = cost, new_pairs, t, p, nd
+                break
+    good = sorted(
+        (ti, pi) for ti, pi in pairs if d[ti, pi] < max(len(truth[ti]), len(pred[pi])) / 2
+    )
+    order = None
+    if len(good) >= 2:
+        pos = [pi for _, pi in good]
+        n = len(pos)
+        concordant = sum(pos[i] < pos[j] for i in range(n) for j in range(i + 1, n))
+        order = concordant / (n * (n - 1) / 2)
+    in_order = Levenshtein.distance(" ".join(pred), " ".join(truth))
+    return min(1.0, best / length, in_order / length), order
+
+
 def score(pred_md: str, truth_md: str) -> dict[str, float | None]:
     (pp, pm, pc), (tp, tm, tc) = split(pred_md), split(truth_md)
+    cer_blocks, order = block_scores(pred_md, truth_md)
     return {
         "cer_all": cer(norm(pred_md), norm(truth_md)),
+        "cer_blocks": cer_blocks,
+        "order": order,
         "cer_text": cer(pp, tp),
         "cer_math": cer(pm, tm),
         "cer_code": cer(pc, tc),
@@ -255,6 +383,8 @@ def fmt(x, pct=True):
 COLS = [
     "cer_all",
     "cer_all_others",
+    "cer_blocks",
+    "order",
     "cer_text",
     "cer_math",
     "cer_code",
@@ -324,6 +454,8 @@ def selftest() -> None:
     truth = "# Folgen\nEine Folge heißt **konvergent**, wenn $|a_n - a| < \\epsilon$ gilt.\n"
     assert score(truth, truth) == {
         "cer_all": 0.0,
+        "cer_blocks": 0.0,
+        "order": None,
         "cer_text": 0.0,
         "cer_math": 0.0,
         "cer_code": None,
@@ -409,6 +541,30 @@ def selftest() -> None:
     assert score("(1) Laplace", "1. Laplace")["cer_text"] == 0.0
     assert (score("③ Laplace", "1. Laplace")["cer_text"] or 0) > 0
     assert (score("- Laplace", "1. Laplace")["cer_text"] or 0) > 0  # a lost number still counts
+    # blocks: order costs nothing in cer_blocks, only in order; merges and splits aren't charged twice
+    a = "Eine Folge heißt konvergent, wenn sie einen Grenzwert hat."
+    b = "Jede konvergente Folge ist beschränkt."
+    c = "$$\\lim_{n \\to \\infty} a_n = a$$"
+    page = f"{a}\n\n{b}\n\n{c}"
+    assert block_scores(page, page) == (0.0, 1.0)
+    assert block_scores(f"{c}\n\n{b}\n\n{a}", page) == (0.0, 0.0)  # reversed
+    assert (score(f"{c}\n\n{b}\n\n{a}", page)["cer_all"] or 0) > 0.5  # plain CER pays for it
+    assert block_scores(f"{a} {b}\n\n{c}", page)[0] == 0.0  # two blocks written as one
+    assert block_scores(f"{a}\n\nJede konvergente\n\nFolge ist beschränkt.\n\n{c}", page)[0] == 0.0
+    wrong = block_scores(f"{b}\n\n{a.replace('Folge', 'Folqe')}\n\n{c}", page)
+    assert (
+        0 < (wrong[0] or 0) < 0.02 and wrong[1] is not None and wrong[1] < 1
+    )  # a wrong char counts
+    assert (block_scores(f"{a}\n\n{c}", page)[0] or 0) > 0.3  # a missing block counts in full
+    assert (block_scores(f"{page}\n\nErfundener Absatz.", page)[0] or 0) > 0  # so does an extra one
+    loop = "\n\n".join(
+        ["- Wiederholung"] * 200
+    )  # far too many blocks: no merge search, still scored
+    assert block_scores(f"{page}\n\n{loop}", page)[0] == 1.0
+    assert blocks("```\nx = 1\n\ny = 2\n```\n\nText") == [
+        "x = 1\ny = 2",
+        "Text",
+    ]  # code stays whole
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
     # pages drafted from the same family don't count for cer_all_others

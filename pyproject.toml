@@ -9,6 +9,7 @@ dependencies = [
     "pyobjc-framework-vision>=13.1",
     "pypdfium2>=5.15.2",
     "rapidfuzz>=3.14.7",
+    "scipy>=1.18.1",
 ]
 
 [dependency-groups]

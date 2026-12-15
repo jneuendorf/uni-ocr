@@ -97,6 +97,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 |---------|-------------|------------|
 | Text | As written: spelling, abbreviations (`unabh.`), umlauts, punctuation. Don't expand or correct. | Readers that "improve" the text must not get credit for it. |
 | Line breaks within a paragraph | Don't matter. Separate paragraphs with a blank line. | All whitespace is normalized before scoring. |
+| Blocks and their order | Separate blocks (paragraph, formula, table, code, figure) with a blank line. Order them as you'd read the page; where there's no natural order (cheat sheets, scattered boxes), any order. | `cer_blocks` matches blocks in any order; `order` shows the reading order separately. The plain CERs charge a different order as errors. |
 | Headings | `#`, `##`, … for titles and underlined or boxed headings. | `cer_all` counts the `#`, `cer_text` ignores it. |
 | Bold, underline, colors | Leave out (except headings). | Readers can't agree on emphasis in handwriting. |
 | Lists | `- item` or `1. item`, as the page numbers them. Circled numbers (①, ②) as `1.`, `2.`; a reference to one in the text as `(2)`. | `cer_text` counts `①`, `1.`, `1)` and `(1)` as equal, so a reader isn't penalized for either style; a wrong or missing number still counts. |

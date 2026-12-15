@@ -1956,6 +1956,7 @@ dependencies = [
     { name = "pyobjc-framework-vision" },
     { name = "pypdfium2" },
     { name = "rapidfuzz" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -1978,6 +1979,7 @@ requires-dist = [
     { name = "pyobjc-framework-vision", specifier = ">=13.1" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "rapidfuzz", specifier = ">=3.14.7" },
+    { name = "scipy", specifier = ">=1.18.1" },
 ]
 
 [package.metadata.requires-dev]
