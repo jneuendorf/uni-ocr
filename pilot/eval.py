@@ -57,7 +57,36 @@ MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|q
 # \let\ge=\geq), so they cannot change meaning. \varepsilon/\epsilon, \varphi/\phi and \dfrac/\tfrac are
 # glyph/size variants of the same symbol: ignored when *scoring*; the pipeline keeps the author's variant.
 # \mbox/\hbox/\textrm put upright text in a formula just like \text (TexTeller writes \mbox).
+# \mid, \vert, \lvert, \rvert and | draw the same bar (\mid only adds spacing, which is ignored anyway);
+# \Vert etc. the double bar. \implies/\Longrightarrow and \Rightarrow differ only in arrow length,
+# which nobody writes deliberately by hand. \cdots/\ldots stay different: the dots sit elsewhere.
+# amsmath's \dots picks its height from context; it's mostly used in lists (1, \dots, n), so it counts
+# as \ldots, like \dotsc/\dotso; \dotsb/\dotsm/\dotsi (between operators) count as \cdots.
 MATH_SYNONYMS = {
+    r"\mid": "|",
+    r"\vert": "|",
+    r"\lvert": "|",
+    r"\rvert": "|",
+    r"\Vert": r"\|",
+    r"\lVert": r"\|",
+    r"\rVert": r"\|",
+    r"\lnot": r"\neg",
+    r"\land": r"\wedge",
+    r"\lor": r"\vee",
+    r"\gets": r"\leftarrow",
+    r"\implies": r"\Rightarrow",
+    r"\Longrightarrow": r"\Rightarrow",
+    r"\impliedby": r"\Leftarrow",
+    r"\Longleftarrow": r"\Leftarrow",
+    r"\iff": r"\Leftrightarrow",
+    r"\Longleftrightarrow": r"\Leftrightarrow",
+    r"\dots": r"\ldots",
+    r"\dotsc": r"\ldots",
+    r"\dotso": r"\ldots",
+    r"\mathellipsis": r"\ldots",
+    r"\dotsb": r"\cdots",
+    r"\dotsm": r"\cdots",
+    r"\dotsi": r"\cdots",
     r"\mbox": r"\text",
     r"\hbox": r"\text",
     r"\textrm": r"\text",
@@ -123,7 +152,13 @@ def order_scripts(m: str) -> str:
     return "".join(out)
 
 
+# dots typed as characters: "..." and "…" are low dots, "⋯" centered ones
+DOT_CHARS = {"...": r"\ldots ", "…": r"\ldots ", "⋯": r"\cdots "}
+
+
 def norm_math(m: str) -> str:
+    for k, v in DOT_CHARS.items():
+        m = m.replace(k, v)
     for k in sorted(MATH_SYNONYMS, key=len, reverse=True):
         m = re.sub(re.escape(k) + r"(?![a-zA-Z])", lambda _, v=MATH_SYNONYMS[k]: v, m)
     m = MATH_NOISE_RE.sub("", m)
@@ -302,6 +337,22 @@ def selftest() -> None:
         (r"\varepsilon \geq 0, \leq", r"\epsilon\ge 0,\le", True),
         (r"2^{\#\mbox{a}}", r"2^{\# \text{a}}", True),
         (r"\geqslant", r"\ge slant", False),  # no partial-command rewrites
+        (r"\{x \mid x>0\}", r"\{x | x > 0\}", True),
+        (r"\lvert x \rvert + \lVert v \rVert", r"\vert x\vert + \Vert v\Vert", True),
+        (r"\left\| v \right\|", r"\Vert v \Vert", True),
+        (r"\lnot a \land b \lor c", r"\neg a \wedge b \vee c", True),
+        (
+            r"A \implies B \iff C \impliedby D",
+            r"A \Rightarrow B \Leftrightarrow C \Leftarrow D",
+            True,
+        ),
+        (r"A \Longrightarrow B", r"A \Rightarrow B", True),
+        (r"1, \cdots, n", r"1, \ldots, n", False),  # dots at another height
+        (r"1, \dots, n", r"1, \ldots, n", True),
+        (r"1,\dotsc,n \mathellipsis", r"1, ..., n …", True),
+        (r"a_1 + \dotsb + a_n", r"a_1 + ⋯ + a_n", True),
+        (r"a_1 \dotsm a_n", r"a_1 \cdots a_n", True),
+        (r"\vdots \ddots", r"\ldots \ldots", False),  # vertical and diagonal stay
         # braces around one token
         (r"\bigcup_{n} A_{ n }", r"\bigcup_n A_n", True),
         (r"\frac{1}{2} \mathbb{R}^{\infty}", r"\frac12 \mathbb R^\infty", True),
