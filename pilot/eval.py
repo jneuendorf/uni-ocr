@@ -48,8 +48,12 @@ def norm_numbering(md: str) -> str:
     return re.sub(f"[{CIRCLED}]", lambda m: f"({CIRCLED.index(m[0]) + 1})", md)
 
 
-# LaTeX that changes spacing/sizing but not meaning
-MATH_NOISE_RE = re.compile(r"\\(left|right|displaystyle|textstyle|[,;:! ]|quad|qquad)|\s+")
+# LaTeX that changes spacing/sizing but not meaning: \left( \big( \Bigl( \middle| ... all become the bare
+# delimiter. The lookahead keeps \leftarrow, \bigcup, \Bigoplus etc. intact.
+MATH_NOISE_RE = re.compile(
+    r"\\(left|right|middle|(?:big|Big|bigg|Bigg)[lrm]?|displaystyle|textstyle|quad|qquad)"
+    r"(?![a-zA-Z])|\\[,;:! ]|\s+"
+)
 
 
 # Spellings that map to one canonical form; applied longest-first.
@@ -338,8 +342,13 @@ def selftest() -> None:
         (r"2^{\#\mbox{a}}", r"2^{\# \text{a}}", True),
         (r"\geqslant", r"\ge slant", False),  # no partial-command rewrites
         (r"\{x \mid x>0\}", r"\{x | x > 0\}", True),
+        # delimiter sizes
+        (r"\left( a \right) \big( b \big) \Bigl[ c \Bigr]", r"(a)(b)[c]", True),
+        (r"\bigg\{ x \biggm| y \Bigg\}", r"\{x|y\}", True),
+        (r"\bigcup_n", r"\bigcup_{n}", True),
         (r"\lvert x \rvert + \lVert v \rVert", r"\vert x\vert + \Vert v\Vert", True),
         (r"\left\| v \right\|", r"\Vert v \Vert", True),
+        (r"x \middle| y", r"x | y", True),  # \middle sizes the bar
         (r"\lnot a \land b \lor c", r"\neg a \wedge b \vee c", True),
         (
             r"A \implies B \iff C \impliedby D",
@@ -369,6 +378,9 @@ def selftest() -> None:
         (r"x^\alpha_\beta", r"x_\beta^\alpha", True),
         (r"x^2 y_i", r"x_i y^2", False),  # different bases: no swap
     ]
+    # sizing commands go, commands that merely start with left/big/mid stay whole
+    kept = r"\bigcup\bigoplus\leftarrow\rightarrowtail\midpoint"
+    assert norm_math(kept) == kept, norm_math(kept)
     for a, b, equal in math_cases:
         assert (norm_math(a) == norm_math(b)) == equal, (a, b, norm_math(a), norm_math(b))
     # NFD-encoded umlauts (macOS file names, some OCR output) compare equal to NFC
