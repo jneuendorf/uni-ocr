@@ -540,7 +540,16 @@ def main() -> None:
         mode = "+layout" + ("" if args.layout_conf == LAYOUT_CONF else f"@{args.layout_conf:g}")
     out_dir = PILOT / "runs" / (args.model + mode)
     out_dir.mkdir(parents=True, exist_ok=True)
-    todo = [p for p in scans if args.force or not (out_dir / f"{p.stem}.md").exists()]
+
+    def done(scan: Path) -> bool:
+        if not (out_dir / f"{scan.stem}.md").exists():
+            return False
+        if not args.read_blank:
+            return True
+        meta = out_dir / f"{scan.stem}.json"  # a page skipped as blank is read now
+        return not (meta.exists() and json.loads(meta.read_text()).get("blank"))
+
+    todo = [p for p in scans if args.force or not done(p)]
     if not todo:
         print(f"nothing to do ({len(scans)} scans, all done for {args.model})")
         return
