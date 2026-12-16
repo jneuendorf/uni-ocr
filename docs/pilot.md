@@ -133,10 +133,12 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```
    **Formula second opinion**: TexTeller re-reads the formula blocks of a layout run and writes
    `runs/<run>+texteller/` (other blocks unchanged, the layout model's reading kept as `base_text`), so
-   `eval.py` compares `cer_math` directly. Its `seconds` are what a pipeline with both readers would
-   spend: the layout run without its formula blocks plus TexTeller (`base_seconds`, `texteller_seconds`
-   kept); `self_conf` is the token-weighted mean over all blocks, and `peak_memory_gb` the larger of the two. It needs PyTorch (~0.6 GB), installed only for this command,
-   and downloads the model (1.2 GB):
+   `eval.py` compares `cer_math` directly. A re-read block's `hit_max_tokens` is TexTeller's own (the
+   layout model's kept as `base_hit_max_tokens`), so a loop it replaced no longer counts in `loops`.
+   Its `seconds` are what a pipeline with both readers would spend: the layout run without its formula
+   blocks plus TexTeller (`base_seconds`, `texteller_seconds` kept); `self_conf` is the token-weighted
+   mean over all blocks, and `peak_memory_gb` the larger of the two. It needs PyTorch (~0.6 GB),
+   installed only for this command, and downloads the model (1.2 GB):
    ```bash
    just texteller paddleocr-vl+layout
    ```

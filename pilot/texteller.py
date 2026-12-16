@@ -7,7 +7,8 @@ r"""Second opinion for formulas: re-read the formula blocks of a layout run with
 TexTeller (image -> LaTeX, Apache-2.0) is the planned reader C for formulas (docs/adaptation.md).
 It takes every block of runs/RUN/<page>.json, replaces the formula blocks' text with TexTeller's
 reading and writes runs/RUN+texteller/<page>.md, so `just eval` compares `cer_math` of both directly.
-Each formula block in the new .json keeps the layout model's reading as `base_text`.
+Each formula block in the new .json keeps the layout model's reading as `base_text` (and its loop
+flag as `base_hit_max_tokens`); its `hit_max_tokens` is TexTeller's own, at MAX_TOKENS.
 
 It runs with PyTorch (the `texteller` dependency group): onnxruntime has no wheels for this Python
 yet, and mlx-vlm doesn't support its architecture (ViT encoder + TrOCR decoder).
@@ -110,7 +111,8 @@ class TexTeller:
 def page_totals(meta: dict[str, Any], blocks: list[dict[str, Any]], secs: float) -> dict[str, Any]:
     """Page totals of the combined run, as a pipeline using both readers would spend them: the
     layout run's time without its formula blocks plus TexTeller's, and the confidence over all
-    blocks' tokens (each block's mean weighted by its token count)."""
+    blocks' tokens (each block's mean weighted by its token count). The page hit the token cap if
+    a block of the combined run did: a layout block that looped but was re-read doesn't count."""
     redone = [b for b in blocks if "base_text" in b]
     seconds = meta["seconds"] - sum(b["base_seconds"] for b in redone) + secs
     scored = [b for b in blocks if "mean_token_prob" in b and b.get("generated_tokens")]
@@ -120,6 +122,7 @@ def page_totals(meta: dict[str, Any], blocks: list[dict[str, Any]], secs: float)
         "base_seconds": meta["seconds"],
         "texteller_seconds": secs,
         "generated_tokens": sum(b.get("generated_tokens", 0) for b in blocks),
+        "hit_max_tokens": any(b.get("hit_max_tokens") for b in blocks),
     }
     if n:
         out["mean_token_prob"] = (
@@ -177,10 +180,12 @@ def main() -> None:
                     "base_text": b["text"],
                     "base_seconds": b["seconds"],
                     "base_generated_tokens": b.get("generated_tokens"),
+                    "base_hit_max_tokens": b.get("hit_max_tokens"),
                     "text": text,
                     "reader": f"{REPO}@{REVISION[:12]}",
                     "seconds": round(time.perf_counter() - tb, 2),
                     "generated_tokens": len(lps),
+                    "hit_max_tokens": len(lps) >= MAX_TOKENS,  # TexTeller's own cap
                     **token_prob_stats(lps),
                 }
             )
@@ -198,21 +203,24 @@ def main() -> None:
 
 
 def selftest() -> None:
-    meta = {"seconds": 10.0}
+    meta = {"seconds": 10.0, "hit_max_tokens": True}
     blocks = [
         {
             "kind": "text",
             "seconds": 4.0,
             "generated_tokens": 30,
+            "hit_max_tokens": False,
             "mean_token_prob": 0.9,
             "min_token_prob": 0.5,
         },
-        {
+        {  # the layout model looped here, TexTeller didn't
             "kind": "formula",
             "base_text": "x",
             "base_seconds": 5.0,
+            "base_hit_max_tokens": True,
             "seconds": 1.0,
             "generated_tokens": 10,
+            "hit_max_tokens": False,
             "mean_token_prob": 0.5,
             "min_token_prob": 0.2,
         },
@@ -221,6 +229,10 @@ def selftest() -> None:
     t = page_totals(meta, blocks, 2.0)
     assert t["seconds"] == 7.0 and t["generated_tokens"] == 40, t  # 10 - 5 + 2
     assert abs(t["mean_token_prob"] - 0.8) < 1e-9 and t["min_token_prob"] == 0.2, t
+    assert t["hit_max_tokens"] is False, t
+    # a loop in a block the layout model kept still flags the page
+    t = page_totals(meta, [{**blocks[0], "hit_max_tokens": True}, *blocks[1:]], 2.0)
+    assert t["hit_max_tokens"] is True, t
     print("selftest ok")
 
 
