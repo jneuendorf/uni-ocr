@@ -24,8 +24,9 @@
       printed handouts and exercise sheets with your handwriting on them (for the triage signals).
 - [x] `uv` project with `mlx-vlm`, pilot harness (`pilot/run.py`, `pilot/eval.py`), smoke-tested
       on a synthetic page. How to use it: [pilot.md](pilot.md).
-- [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
-      scan and the `.md` side by side in Zed and fix the text. Freeze ~10 pages as holdout.
+- [ ] Draft the pilot pages from the readers (`just truth-compare`, `just truth-draft`), then **correct**
+      the drafts into ground truth against the scan ([ground-truth.md](ground-truth.md)). Freeze ~10
+      pages as holdout.
       Done for 16 holdout pages (`p-test`).
 - [ ] Scan ~20–30 **dev pages** (`pilot/scans/dev*.pdf`) from the same courses, with as much code, tables
       and drawings as possible, and write their truth (one careful pass). They tune the thresholds and

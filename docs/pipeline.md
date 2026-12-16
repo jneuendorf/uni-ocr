@@ -137,8 +137,8 @@ Not everything needs an AI model. These helpers run in milliseconds and cover th
 
 Not their job: reading formulas, describing figures, or block types and reading order beyond
 "text line here". Classical CV can't read at all. Apple Vision reads text but no math, and in the
-pilot its confidence was always 1.0 (accurate mode), so it isn't a confidence signal. Only its
-**agreement** with A and B is.
+pilot its confidence (accurate mode) was 1.0 on print and only 0.3, 0.5 or 1.0 on handwriting, too
+coarse to accept or reject a block. Only its **agreement** with A and B is a signal.
 
 ## 2. Parse: layout + content per page
 

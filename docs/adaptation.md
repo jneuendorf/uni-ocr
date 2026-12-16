@@ -216,11 +216,11 @@ Caveats:
 
 ## Pilot ground truth: don't type from scratch
 
-Run the best-guess pipeline on the pilot pages, then *correct* its output in the review UI. That's
-~3–5× faster than transcribing and tests the UI early. Bias risk: you might accept
-plausible-but-wrong output. So read the ~10 holdout pages carefully, ideally twice. Dev pages need
-the same accuracy (a slip makes a correct block count as a false accept, or a wrong one a good
-example), but one careful pass is enough.
+Draft each page from the readers' outputs and *correct* the draft against the scan
+(`just truth-compare`, `just truth-draft`, see [ground-truth.md](ground-truth.md)). That's ~3–5× faster
+than transcribing. Bias risk: you might accept plausible-but-wrong output. So read the ~10 holdout
+pages carefully, ideally twice. Dev pages need the same accuracy (a slip makes a correct block count
+as a false accept, or a wrong one a good example), but one careful pass is enough.
 
 ## Sources
 

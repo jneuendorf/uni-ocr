@@ -217,8 +217,10 @@ the specialist models are meant to run on per-block crops after a layout model, 
 **Apple Vision** (all 10 inputs, plain text):
 - `words` 100% (PaddleOCR-VL: 96%), `umlaut_words` 100%, 0.1–0.2 s per page: on print it reads prose perfectly.
 - It dropped one short line (`0.` at the end of page 2), wrote `ξ` as `§`, and `q_0` as `go`. Math is out of scope for it.
-- `self_conf` was 1.0 on every line, so its confidence says nothing here. Whether it varies on
-  handwriting is a pilot question.
+- `self_conf` was 1.0 on every line, so its confidence says nothing on print. On the 16 handwritten
+  holdout pages it varies, but in three steps only (0.3, 0.5, 1.0; page means 0.61–1.0). Pages with a
+  low mean read badly, but so do some at 1.0 (math it can't read), so a low value is a weak warning at
+  best. Its **agreement** with the other readers stays the signal.
 
 **Layout mode** (PaddleOCR-VL `--layout`, all 10 inputs, 2026-12-10):
 

@@ -76,7 +76,7 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 
 | Tool | Notes |
 |------|-------|
-| **Apple Vision** (`VNRecognizeTextRequest`) | Free, on-device, ~0.15 s/page, decent **handwriting** in English/German etc. Returns each line's text, corners (→ text direction, so it also detects sideways pages) and a confidence. In accurate mode that confidence was always 1.0 in the pilot, so it's useless as a signal. Can't do math. Used for orientation, as reader C, for the coverage check and for search text of image fallbacks (see [pipeline.md](pipeline.md)). Python access via `pyobjc-framework-vision`, which is in the pilot. |
+| **Apple Vision** (`VNRecognizeTextRequest`) | Free, on-device, ~0.15 s/page, decent **handwriting** in English/German etc. Returns each line's text, corners (→ text direction, so it also detects sideways pages) and a confidence. In accurate mode that confidence was 1.0 on print and only 0.3, 0.5 or 1.0 on handwriting in the pilot, too coarse to be a signal. Can't do math. Used for orientation, as reader C, for the coverage check and for search text of image fallbacks (see [pipeline.md](pipeline.md)). Python access via `pyobjc-framework-vision`, which is in the pilot. |
 | Tesseract 5 | Printed text only. Hopeless on handwriting. |
 | PP-OCRv5 (PaddleOCR) | Tiny (5M), surprisingly good on handwriting in one benchmark. |
 | Surya (Datalab) | Layout + line OCR + reading order. Also powers **Marker** (PDF → Markdown/JSON, optional LLM pass). |
