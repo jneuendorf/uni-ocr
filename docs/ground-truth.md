@@ -91,7 +91,7 @@ pipeline, where reviewers may use them ([pipeline.md](pipeline.md#content-format
 Which convention doesn't matter much. Applying it the same way on every page does. The scorer compares
 characters, so every inconsistency counts as an error for some readers. The forgiving rules below
 (whitespace, LaTeX spellings, figure descriptions, Markdown syntax) apply to `cer_text`, `cer_math` and
-`cer_code`; `cer_all` compares the raw page (only whitespace runs and table separator rows normalized), so read the split columns first.
+`cer_code`; `cer_all` compares the raw page (only whitespace runs, table separator rows and horizontal rules normalized), so read the split columns first.
 
 | Content | Write it as | Why / note |
 |---------|-------------|------------|
@@ -99,6 +99,7 @@ characters, so every inconsistency counts as an error for some readers. The forg
 | Line breaks within a paragraph | Don't matter. Separate paragraphs with a blank line. | All whitespace is normalized before scoring. |
 | Blocks and their order | Separate blocks (paragraph, formula, table, code, figure) with a blank line. Order them as you'd read the page; where there's no natural order (cheat sheets, scattered boxes), any order. | `cer_blocks` matches blocks in any order; `order` shows the reading order separately. The plain CERs charge a different order as errors. |
 | Headings | `#`, `##`, … for titles and underlined or boxed headings. | `cer_all` counts the `#`, `cer_text` ignores it. |
+| Horizontal rules, section breaks | Optional: `---` on its own line if it helps you read the truth (e.g. before a section without a heading). Otherwise a blank line. | Layout, not content: `---`, `***`, `___` lines don't count in any score, so readers that draw or skip them are equal. |
 | Bold, underline, colors | Leave out (except headings). | Readers can't agree on emphasis in handwriting. |
 | Lists | `- item` or `1. item`, as the page numbers them. Circled numbers (①, ②) as `1.`, `2.`; a reference to one in the text as `(2)`. | `cer_text` counts `①`, `1.`, `1)` and `(1)` as equal, so a reader isn't penalized for either style; a wrong or missing number still counts. |
 | Inline formula | `$…$` | |

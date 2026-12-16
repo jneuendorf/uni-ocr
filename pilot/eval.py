@@ -223,12 +223,19 @@ def norm(s: str) -> str:
 
 # a table's separator row (|---|:--:|): pure formatting, its dashes and colons aren't text
 TABLE_RULE_RE = re.compile(r"^(?=[^\n]*\|)(?=[^\n]*-)[ \t|:-]+$", re.MULTILINE)
+# a horizontal rule (---, ***, _ _ _): layout between sections, like a table's separator row
+HRULE_RE = re.compile(r"^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$", re.MULTILINE)
+
+
+def drop_rules(md: str) -> str:
+    """Table separator rows and horizontal rules removed: layout, not text."""
+    return HRULE_RE.sub(" ", TABLE_RULE_RE.sub(" ", md))
 
 
 def norm_all(md: str) -> str:
-    """The whole page for cer_all: whitespace runs as one space, table separator rows dropped
-    (|---| and |------------| are the same table)."""
-    return norm(TABLE_RULE_RE.sub(" ", md))
+    """The whole page for cer_all: whitespace runs as one space, table separator rows and
+    horizontal rules dropped (|---| and |------------| are the same table)."""
+    return norm(drop_rules(md))
 
 
 def unmark(md: str) -> str:
@@ -276,7 +283,7 @@ def split(md: str) -> tuple[str, str, str]:
     code = "\n".join(norm_code(b) for b in CODE_RE.findall(md))
     md = CODE_RE.sub(" ", md)
     math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
-    prose = norm_numbering(TABLE_RULE_RE.sub(" ", MATH_RE.sub(" ", md)))
+    prose = norm_numbering(drop_rules(MATH_RE.sub(" ", md)))
     prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose), norm_math(math), code
@@ -605,7 +612,12 @@ def selftest() -> None:
     table = "| a | b |\n|---|---|\n| 1 | 2 |"
     assert score("| a | b |\n| :--- | ---: |\n| 1 | 2 |", table)["cer_text"] == 0.0
     assert score("Text - mit Strich", "Text - mit Strich")["cer_text"] == 0.0
-    assert split("a\n\n---\n\nb")[0] == "a --- b"  # a rule without | is not a table row
+    # horizontal rules are layout; dashes inside a line stay text
+    for rule in ("---", "***", "_ _ _", "  ----------"):
+        assert split(f"a\n\n{rule}\n\nb")[0] == "a b", rule
+        assert score(f"a\n\n{rule}\n\nb", "a\n\nb")["cer_all"] == 0.0, rule
+    assert split("a -- b ---")[0] == "a -- b ---"
+    assert split("- a\n- b")[0] == "- a - b"  # list items aren't rules
     # a loop far longer than the truth scores 100%, not thousands
     assert score("ab " * 1000, "ab")["cer_all"] == 1.0
     # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
