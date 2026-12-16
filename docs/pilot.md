@@ -77,6 +77,12 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    for `glm-ocr` and `ovisocr3` too): small models lose more to 4-bit than large ones, and they're compared
    with Granite at bf16. Qwen3-VL-8B also runs at 8-bit (`qwen3-vl-8b-8bit`, ~12 GB peak); its bf16 weights
    (17.5 GB) don't fit 24 GB. Precisions of one model count as one family.
+   **Model quirks** live in `pilot/quirks.py`, each fix tied to a fingerprint (Hugging Face repo, plus
+   `@<bits>bit` for a locally converted model) by a glob: Qwen3-VL's outer ```` ```markdown ```` fence
+   around the whole page is removed, OvisOCR3's figure tags and HTML tables are converted, TexTeller's
+   `\mbox` becomes `\text`. A new reader gets its own entry there instead of special cases in the
+   pipeline or the scorer. After adding a fix, bring stored outputs up to date with
+   `uv run python -m pilot.quirks --apply`.
    MLX builds, each pinned to a revision: PaddleOCR-VL's, GLM-OCR's and Qwen3-VL's developers publish
    none, so these come from `mlx-community` (the MLX project's community org, same conversion as
    `mlx_vlm.convert`); Granite-Docling's is IBM's own (`ibm-granite/granite-docling-v2-500m-mlx`, bf16);

@@ -20,7 +20,6 @@ import argparse
 import importlib
 import json
 import math
-import re
 import sys
 import time
 from collections import Counter
@@ -29,6 +28,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from pilot.quirks import fingerprint, fix_output
 from pilot.run import PILOT, to_markdown, token_prob_stats
 
 REPO = "OleehyO/TexTeller"
@@ -37,13 +37,6 @@ REVISION = "7b96df06b9d81cdb129c3bef68b7250bc3e2b0ea"  # pinned like pilot.run.M
 SIZE = 448
 MEAN, STD = 0.9545467, 0.15394445
 MAX_TOKENS = 1024
-# text boxes KaTeX doesn't know; \text is the same upright text
-TEXT_BOX_RE = re.compile(r"\\[mh]box(?![a-zA-Z])")
-
-
-def clean_latex(text: str) -> str:
-    r"""TexTeller's LaTeX in the dialect the pipeline stores: \mbox/\hbox -> \text."""
-    return TEXT_BOX_RE.sub(r"\\text", text).strip()
 
 
 def preprocess(im: Image.Image) -> np.ndarray:
@@ -111,7 +104,7 @@ class TexTeller:
         )
         lps = [float(s) for s in scores[0] if math.isfinite(float(s))]
         text = tok.decode(out.sequences[0], skip_special_tokens=True)
-        return clean_latex(text), lps
+        return fix_output(fingerprint(REPO), text), lps  # pilot/quirks.py
 
 
 def page_totals(meta: dict[str, Any], blocks: list[dict[str, Any]], secs: float) -> dict[str, Any]:
@@ -205,8 +198,6 @@ def main() -> None:
 
 
 def selftest() -> None:
-    assert clean_latex(r" 2^{\# \mbox{Tm}\cdot\hbox {x}} ") == r"2^{\# \text{Tm}\cdot\text {x}}"
-    assert clean_latex(r"\mboxed") == r"\mboxed"  # only the whole command
     meta = {"seconds": 10.0}
     blocks = [
         {

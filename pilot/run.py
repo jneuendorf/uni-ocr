@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from pilot.doclang import doclang_to_markdown
+from pilot.quirks import fingerprint, fix_output
 from pipeline.pages import (
     BLANK_MAX_INK,
     VisionFailed,
@@ -311,9 +312,6 @@ def model_path(key: str) -> tuple[str, str | None]:
         else:
             convert(m.repo, str(out), quantize=True, q_bits=m.convert_bits, revision=m.revision)
     return str(out), None
-
-
-IMG_TAG = re.compile(r'<img src="images/bbox_[\d_]+\.jpg"\s*/?>')
 
 
 def layout_model():
@@ -705,8 +703,6 @@ def main() -> None:
             gen_tokens = last.generation_tokens if last else 0
             hit_max = gen_tokens >= args.max_tokens
             extra: dict[str, Any] = {"prompt": prompt}
-            out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
-            out = html_tables_to_markdown(out)  # OvisOCR3 writes tables as HTML
             if spec.doclang:
                 (out_dir / f"{scan.stem}.doclang").write_text(out + "\n")
                 out, valid = doclang_to_markdown(out)
@@ -750,6 +746,7 @@ def main() -> None:
                 "layout_conf": args.layout_conf,
                 "blocks": blocks,
             }
+        out = fix_output(fingerprint(spec.repo, spec.convert_bits), out)  # pilot/quirks.py
         secs = time.perf_counter() - t0
         meta = {
             "model": args.model,
