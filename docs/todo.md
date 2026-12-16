@@ -26,6 +26,10 @@
       on a synthetic page. How to use it: [pilot.md](pilot.md).
 - [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
       scan and the `.md` side by side in Zed and fix the text. Freeze ~10 pages as holdout.
+      Done for 16 holdout pages (`p-test`).
+- [ ] Scan ~20–30 **dev pages** (`pilot/scans/dev*.pdf`) from the same courses, with as much code, tables
+      and drawings as possible, and write their truth (one careful pass). They tune the thresholds and
+      supply few-shot examples, so the holdout only measures ([ground-truth.md](ground-truth.md#dev-pages-and-holdout)).
 - [ ] Run the candidates on the pilot set (`just run <model>`): PaddleOCR-VL 1.8, GLM-OCR, Qwen3-VL-4B and
       -8B (4-bit), Apple Vision, OvisOCR3 (converted locally), Granite-Docling v2 (DocLang → Markdown). `just doctor` shows missing models and
       whether the disk has room for them.
@@ -45,8 +49,12 @@
       whether merging adjacent monospace/indented lines into one code block is needed.
 - [ ] Check: do the parsers give usable **block boxes + types**? Do log-probs separate good from bad
       blocks on our data?
+- [x] Block-level truth and calibration: `just calibrate <layout run> [--with <run>]` matches blocks to
+      the page truth and fits T1/T2 per kind under the upper bound of the false-accept rate, cross-validated
+      while dev blocks are too few ([adaptation.md](adaptation.md#1-calibration-always)). On the 16 holdout
+      pages alone no kind qualifies yet: every block is reviewed.
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial
-      stop-criterion thresholds.
+      stop-criterion thresholds. Pilot thresholds are provisional: the spot checks confirm them.
 - [ ] Triage signals (line regularity, ink color, reader agreement, layout labels): how well do they separate
       printed-only from handwritten pages, and printed pages with handwriting on them?
 
@@ -100,6 +108,8 @@
 - [ ] FTS5 search + `search` command.
 - [ ] Scan everything, let the worker run for weeks.
 - [ ] Spot-check sampling of auto-accepted blocks → false-accept metric per course.
+- [ ] Recalibrate per course from its reviewed blocks after each review batch (same rule as `just calibrate`):
+      a new course starts with "review all" until its own blocks vouch for thresholds.
 - [ ] LoRA flywheel: train adapter after ~300–500 corrections, evaluate on holdout, switch if better,
       re-run unapproved blocks.
 - [ ] Figure pilot: ~20 automata and function plots from the scans, specs written by hand as truth.

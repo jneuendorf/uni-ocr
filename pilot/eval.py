@@ -3,6 +3,7 @@
     just eval                 # summary table, one row per model
     just eval -v              # plus one row per page
     just eval --pages 'p*'    # only pages matching the glob, e.g. without the synthetic 000*
+    just eval --set holdout   # only the holdout pages (or dev, synthetic), see page_set()
     uv run python -m pilot.eval --selftest
 
 Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc. (Markdown, math as $...$ / $$...$$, code fenced).
@@ -42,7 +43,7 @@ from rapidfuzz.distance import Levenshtein
 from rapidfuzz.process import cdist
 from scipy.optimize import linear_sum_assignment
 
-from pilot.truth import family, read_sources
+from pilot.truth import PAGE_SETS, family, page_set, read_sources
 
 PILOT = Path(__file__).parent
 
@@ -285,16 +286,40 @@ def norm_code(block: str) -> str:
     return "\n".join(lines)
 
 
+def norm_prose(prose: str) -> str:
+    prose = norm_numbering(drop_rules(prose))
+    prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
+    prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
+    return norm(prose)
+
+
+def math_body(m: re.Match) -> str:
+    return next(g for g in m.groups() if g is not None)
+
+
 def split(md: str) -> tuple[str, str, str]:
     """-> (prose, math, code); each part normalized for comparison."""
     md = unicodedata.normalize("NFC", md)
     code = "\n".join(norm_code(b) for b in CODE_RE.findall(md))
     md = CODE_RE.sub(" ", md)
-    math = " ".join(next(g for g in m.groups() if g is not None) for m in MATH_RE.finditer(md))
-    prose = norm_numbering(drop_rules(MATH_RE.sub(" ", md)))
-    prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
-    prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
-    return norm(prose), norm_math(math), code
+    math = " ".join(math_body(m) for m in MATH_RE.finditer(md))
+    return norm_prose(MATH_RE.sub(" ", md)), norm_math(math), code
+
+
+def norm_inline(md: str) -> str:
+    """Like split(), but each part stays where it is (math as $...$, whatever its delimiters), so a
+    piece of a page can be compared with the span of another text it reads (pilot/calibrate.py)."""
+    out = []
+    for i, seg in enumerate(CODE_RE.split(unicodedata.normalize("NFC", md))):
+        if i % 2:  # CODE_RE's one group: the code inside a fence
+            out.append(norm_code(seg))
+            continue
+        pos = 0
+        for m in MATH_RE.finditer(seg):
+            out += [norm_prose(seg[pos : m.start()]), f"${norm_math(math_body(m))}$"]
+            pos = m.end()
+        out.append(norm_prose(seg[pos:]))
+    return " ".join(p for p in out if p)
 
 
 def cer(pred: str, truth: str) -> float | None:
@@ -566,6 +591,12 @@ def main() -> None:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--pages", default="*", help="only pages matching this glob, e.g. 'p*'")
+    ap.add_argument(
+        "--set",
+        choices=["all", *PAGE_SETS],
+        default="all",
+        help="only dev pages (tuning, few-shot), the holdout (measuring) or the synthetic ones",
+    )
     args = ap.parse_args()
     if args.selftest:
         return selftest()
@@ -583,6 +614,8 @@ def main() -> None:
             master = page.split("@")[0]
             truth = truths.get(master)  # dpi/color variants share their master's truth
             if truth is None or not fnmatch.fnmatch(page, args.pages):
+                continue
+            if args.set != "all" and page_set(master) != args.set:
                 continue
             meta_file = run / f"{page}.json"
             meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}

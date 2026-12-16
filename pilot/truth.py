@@ -67,6 +67,20 @@ def page_of(stem: str) -> str:
     return stem.split("@")[0]
 
 
+# Which pages tune and which only measure (docs/ground-truth.md): pages of a scan named dev*.pdf
+# are dev pages (thresholds, few-shot examples), the synthetic test pages (0000-...) are neither,
+# all others are the holdout.
+PAGE_SETS = ("dev", "holdout", "synthetic")
+DEV_PREFIX = "dev"
+SYNTHETIC_RE = re.compile(r"\d{4}-")
+
+
+def page_set(page: str) -> str:
+    if page.startswith(DEV_PREFIX):
+        return "dev"
+    return "synthetic" if SYNTHETIC_RE.match(page) else "holdout"
+
+
 def readers(selected: str | None) -> list[str]:
     runs = sorted(p.name for p in RUNS.glob("*") if p.is_dir())
     if selected:
@@ -499,6 +513,11 @@ def selftest() -> None:
     def cand(reader: str, text: str, flag: str = "") -> Candidate:
         return Candidate(reader, "p", text, flag=flag)
 
+    assert [page_set(p) for p in ("dev-p001", "p-test-p003", "0001-multipage-p002")] == [
+        "dev",
+        "holdout",
+        "synthetic",
+    ]
     assert family("paddleocr-vl+layout@0.5+texteller") == "paddleocr-vl"
     assert family("qwen3-vl-4b") == family("qwen3-vl-8b+layout") == "qwen3-vl"
     assert family("ovisocr3") == family("ovisocr3-8bit+layout") == "ovisocr3"

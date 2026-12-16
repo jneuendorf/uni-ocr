@@ -278,7 +278,7 @@ Three severities, so a single bad page never blocks the run:
 | Criterion (rolling window, e.g. last 20 pages) | Why |
 |-----------|-----|
 | needs_review + orphan + fallback rate > ~50% | You'd be transcribing by hand. Adapt first (glossary/few-shot/LoRA), then resume. |
-| **Spot-check false-accept rate > ~5%** | Auto-accept can't be trusted for this course. Switch it to "review everything" or recalibrate. |
+| **Spot-check false-accept rate > ~5%** | Auto-accept can't be trusted for this course. Switch it to "review everything" or recalibrate. (Thresholds start strict per course and loosen as its reviewed blocks vouch for them: [adaptation.md](adaptation.md#1-calibration-always).) |
 | Wrong-language rate > ~10% (English output on a German page) | Model is translating/hallucinating |
 | Generation-loop / empty-output rate spikes | Model degenerates on this handwriting |
 | Course doesn't compile | Stop publishing (parsing may continue) |

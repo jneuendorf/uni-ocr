@@ -23,7 +23,7 @@ check:
 typecheck:
     uv run ty check pilot pipeline
 
-# Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables, DocLang fallback, draft suggestion
+# Self-tests: scorer, orientation and blank-page detection, course.toml check, OTSL and HTML tables, DocLang fallback, draft suggestion, threshold calibration
 test:
     uv run python -m pilot.eval --selftest
     uv run python -m pipeline.pages --selftest
@@ -33,6 +33,7 @@ test:
     uv run python -m pilot.truth --selftest
     uv run python -m pilot.texteller --selftest
     uv run python -m pilot.quirks --selftest
+    uv run python -m pilot.calibrate --selftest
 
 # Smoke test: hardware, packages, GPU, Apple Vision, models, disk, course.toml files ("all systems green?")
 doctor *args:
@@ -58,6 +59,10 @@ truth-draft *args:
 # Score all runs against the ground truth (`just eval -v` for per-page rows)
 eval *args:
     uv run python -m pilot.eval "$@"
+
+# Accept thresholds per block kind from a layout run's blocks, e.g. `just calibrate paddleocr-vl+layout --with glm-ocr+layout`
+calibrate *args:
+    uv run python -m pilot.calibrate "$@"
 
 # Rebuild the synthetic test inputs from their Typst sources
 synthetic:

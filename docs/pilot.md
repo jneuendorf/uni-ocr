@@ -37,6 +37,8 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    the synthetic `000*` test pages: `p01-analysis-neat.png`, `p02-info2-code.png`, … Cover neat and messy
    handwriting, pencil, dense formulas, a function graph, an automaton, a table, handwritten plus printed
    code, and a few printed handouts and exercise sheets with your handwriting on them.
+   Scans named `dev*` (e.g. `dev.pdf`) are **dev pages** for tuning thresholds and few-shot examples; all
+   others are the holdout that only measures ([ground-truth.md](ground-truth.md#dev-pages-and-holdout)).
    **PDFs** can go into `scans/` as they are, and **sideways pages** are fine. `run.py` turns
    every input upright and caches it in `cache/`. The direction comes from Apple Vision, which reads text in
    any orientation and reports each line's direction. A pure drawing without text is left as it is.
@@ -144,6 +146,20 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just eval -v --pages 'p*'
    ```
+   `--set holdout` (or `dev`) limits it to one page set ([ground-truth.md](ground-truth.md#dev-pages-and-holdout)).
+5. **Calibrate** the accept thresholds of a layout run, per block kind, optionally with a second reader
+   whose agreement on the same crop counts too:
+   ```bash
+   just calibrate paddleocr-vl+layout --with glm-ocr+layout
+   ```
+   Each block claims the span of its page's truth it reads best (no two blocks the same text) and counts
+   as wrong if any character differs or if it left truth text next to it unread (`--tolerance` allows a
+   share); the CSV's `why` column says which. The table shows per kind the thresholds T1 (token
+   probability, `--signal p05|mean|min`) and T2 (agreement), and the accepted blocks, false accepts,
+   their 95% upper bound and the review rate, measured on the holdout or cross-validated over pages
+   while dev pages are too few. "review all": the data can't vouch for ≤ 2% (`--target`) yet. All blocks
+   with their scores go to `pilot/cache/blocks-<run>.csv`. Why it works this way:
+   [adaptation.md](adaptation.md#1-calibration-always).
 
 ## Reading the scores
 
@@ -222,7 +238,7 @@ the specialist models are meant to run on per-block crops after a layout model, 
   not `algorithm`, so the output loses the fence and the indentation. Merging adjacent short lines with
   monospace/indent cues into one code block is a candidate fix; real pages will show how often it matters.
 - Few-shot and glossary variants for Qwen3-VL ([adaptation.md](adaptation.md)).
-- Per-block confidence vs. error analysis (needs block-level truth, after the layout step).
+- Thresholds that let blocks skip review: need the dev pages ([ground-truth.md](ground-truth.md#dev-pages-and-holdout)).
 
 ## Disk space
 

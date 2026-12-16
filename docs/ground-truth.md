@@ -1,9 +1,10 @@
 # Writing the ground truth
 
 The ground truth is the correct transcription of a test page, written by hand. `just eval` scores every
-reader against it, so it decides which models to use for a stack of notes. These pages are also the
-**holdout** ([adaptation.md](adaptation.md)): never used as few-shot examples or for training, only for
-measuring. The steps are the same for the first pilot and for any later stack (another course, another
+reader against it, so it decides which models to use for a stack of notes. Most pages are the
+**holdout** ([adaptation.md](adaptation.md)): never used as few-shot examples, for training or for
+tuning thresholds, only for measuring. Tuning needs pages of its own, the dev pages (see
+[below](#dev-pages-and-holdout)). The steps are the same for the first pilot and for any later stack (another course, another
 handwriting): scan a sample, run the readers, write its ground truth, score.
 
 Ground truth stays local: `pilot/truth/` is git-ignored (except the synthetic test pages), because it
@@ -67,7 +68,7 @@ contains the content of real notes.
    pages are the ones left to check. That mark lives in the browser only and changes no file. Enter does
    nothing on a reader's tab there: replacing a draft takes the small red button, on purpose.
 
-5. **Read each page a second time**, ideally on another day. A plausible but wrong formula is easy to
+5. **Read each holdout page a second time**, ideally on another day. A plausible but wrong formula is easy to
    miss on the first pass, and a mistake in the truth punishes every reader that got it right.
 
 6. **Score:**
@@ -78,6 +79,26 @@ contains the content of real notes.
    or a convention below was applied inconsistently. A draft keeps some of its reader's choices even
    after correcting, so a reader scores too well on pages drafted from it. `cer_all_others` leaves
    those pages out: if a reader that supplied many drafts wins there too, its lead is real.
+
+## Dev pages and holdout
+
+Pages that tune something can't also measure it fairly: thresholds fit on the pages they're scored
+on, or few-shot examples taken from them, make the result look better than it is. So the truth pages
+are split by scan file name (`page_set` in `pilot/truth.py`):
+
+| Set | Pages | Used for |
+|-----|-------|----------|
+| **dev** | from scans named `dev*.pdf` (e.g. `pilot/scans/dev.pdf` → `dev-p001`, …) | choosing the accept thresholds (`just calibrate`), few-shot examples, trying prompts |
+| **holdout** | all other real scans (e.g. `p-test.pdf`) | measuring only: readers, thresholds, few-shot gain |
+| synthetic | `0000-…` test pages | smoke tests, never in calibration |
+
+Dev pages are written the same way and need the same accuracy: a slip in a dev truth makes a
+correct block count as a false accept, or teaches a wrong example. One careful pass is enough; the
+second reading (step 5) is for the holdout. Aim for ~20–30 dev pages from the same courses as the
+holdout, with as many of the rare kinds as you can find (code, tables, drawings): calibration needs
+~150 correct blocks of a kind before it lets any of them skip review
+([adaptation.md](adaptation.md#1-calibration-always)). `just eval --set holdout` scores the holdout
+alone; once dev pages exist, choose readers on `--set dev` and look at the holdout once.
 
 ## Conventions
 
