@@ -41,7 +41,10 @@ from pilot.truth import family, read_sources
 
 PILOT = Path(__file__).parent
 
-MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\[(.+?)\\\]|\\\((.+?)\\\)", re.DOTALL)
+# math never spans a blank line: a stray $ then stays a character instead of turning the rest of
+# the page inside out (prose as math, math as prose)
+_IN = r"((?:(?!\n[ \t]*\n).)+?)"
+MATH_RE = re.compile(rf"\$\${_IN}\$\$|\${_IN}\$|\\\[{_IN}\\\]|\\\({_IN}\\\)", re.DOTALL)
 CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 GERMAN_RE = re.compile(r"[äöüÄÖÜß]")
 # Numbering: circled numbers (①..⑳, as handwritten), "1.", "1)" and "(1)" are the same label, so at
@@ -618,6 +621,9 @@ def selftest() -> None:
         assert score(f"a\n\n{rule}\n\nb", "a\n\nb")["cer_all"] == 0.0, rule
     assert split("a -- b ---")[0] == "a -- b ---"
     assert split("- a\n- b")[0] == "- a - b"  # list items aren't rules
+    # a stray $ doesn't swap prose and math beyond its paragraph
+    assert split("Preis 5$ pro Stück\n\nDann $x$ gilt") == ("Preis 5$ pro Stück Dann gilt", "x", "")
+    assert split("$$\na\n+ b\n$$")[1] == "a+b"  # display math over lines, no blank one
     # a loop far longer than the truth scores 100%, not thousands
     assert score("ab " * 1000, "ab")["cer_all"] == 1.0
     # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
