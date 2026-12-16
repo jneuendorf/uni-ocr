@@ -151,7 +151,9 @@ LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
     "algorithm": "code",
     "doc_title": "title",
     "paragraph_title": "title",
+    "number": "page_number",  # left out, like in the truth
 }
+LAYOUT_CACHE = 2  # bump when page_blocks keeps or drops other boxes, so cached layouts are redone
 TASK_PROMPTS = {  # the specialists' own task prompts per kind; other models use their MODELS prompt
     "paddleocr-vl": {
         "text": "OCR:",
@@ -285,21 +287,28 @@ def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
     """Layout blocks of a page in reading order, cached as cache/<page>.layout.json, plus a box
     overlay cache/<page>.layout.png for a visual check and one crop per block in cache/<page>/.
     Boxes lying mostly (>= 80%) inside a bigger box are dropped: the detector reports inline
-    formulas as separate boxes inside their paragraph, and they must not be read twice.
+    formulas as separate boxes inside their paragraph, and they must not be read twice. Boxes
+    inside an image are kept: an image isn't read, and on handwriting the detector draws them
+    around text too.
     The cache is redone when the scan changed or it was made with another `conf`."""
     from PIL import Image, ImageDraw
 
     cache = CACHE / f"{scan.stem}.layout.json"
     if fresh(cache, scan):
         cached = json.loads(cache.read_text())
-        if isinstance(cached, dict) and cached.get("conf") == conf:
+        if isinstance(cached, dict) and (cached.get("conf"), cached.get("v")) == (
+            conf,
+            LAYOUT_CACHE,
+        ):
             return cached["blocks"]
     im = Image.open(scan).convert("RGB")
     found = sorted(model.detect(im, conf=conf), key=lambda b: -area(b["bbox"]))
     blocks = [
         b
         for i, b in enumerate(found)
-        if not any(contained(b["bbox"], a["bbox"]) >= 0.8 for a in found[:i])
+        if not any(
+            contained(b["bbox"], a["bbox"]) >= 0.8 and a["label"] != "image" for a in found[:i]
+        )
     ]
     blocks.sort(key=lambda b: b["reading_order"])
     crops = CACHE / scan.stem
@@ -323,7 +332,9 @@ def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
         draw.rectangle(box, outline="red", width=3)
         draw.text((box[0] + 4, box[1] + 2), f"{n} {b['label']} {b['score']:.2f}", fill="red")
     overlay.save(CACHE / f"{scan.stem}.layout.png")
-    cache.write_text(json.dumps({"conf": conf, "blocks": blocks}, indent=2) + "\n")
+    cache.write_text(
+        json.dumps({"conf": conf, "v": LAYOUT_CACHE, "blocks": blocks}, indent=2) + "\n"
+    )
     print(f"{scan.name}: {len(blocks)} blocks ({len(found) - len(blocks)} nested dropped)")
     return blocks
 
@@ -427,6 +438,8 @@ def to_markdown(kind: str, text: str) -> str:
     text = text.strip()
     if kind == "figure":
         return "[FIGURE]"
+    if kind == "page_number":
+        return ""
     if kind == "table" and OTSL_CELL.search(text):
         return otsl_to_markdown(text)
     if kind == "table" and HTML_TABLE.search(text):
@@ -474,6 +487,7 @@ def selftest() -> None:
 | long |  |
 |  | z |"""
     assert otsl_to_markdown(otsl) == want, otsl_to_markdown(otsl)
+    assert to_markdown("page_number", "12") == ""
     html = (
         '<table class="t"><thead><tr><th>a</th><th colspan="2">b|c</th></tr></thead>'
         '<tbody><tr><td rowspan="2">x &amp; y</td><td>1</td><td>2<br>3</td></tr>'
@@ -649,7 +663,7 @@ def main() -> None:
             hit_max = False
             for b in page_blocks(scan, layout, args.layout_conf):
                 kind = b["kind"]
-                if kind == "figure":
+                if kind in ("figure", "page_number"):
                     parts.append(to_markdown(kind, ""))
                     blocks.append({**b, "text": "", "seconds": 0})
                     continue
@@ -674,7 +688,7 @@ def main() -> None:
                         **token_prob_stats(block_lps),
                     }
                 )
-            out = "\n\n".join(parts)
+            out = "\n\n".join(p for p in parts if p)
             extra = {
                 "layout": LAYOUT_REPO,
                 "layout_revision": LAYOUT_REVISION,

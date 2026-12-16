@@ -96,7 +96,12 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    to `runs/<model>+layout/`, so `eval.py` shows both modes side by side. To check the detection, look at
    `cache/<page>.layout.png` (numbered boxes with label and score) and the crops in `cache/<page>/`.
    Tables come back in OTSL (`<fcel>…<nl>`, PaddleOCR-VL) or HTML (GLM-OCR, OvisOCR3 also on whole
-   pages) and are converted to Markdown tables; merged cells stay empty.
+   pages) and are converted to Markdown tables; merged cells stay empty. Page numbers (`number`) are left
+   out, like in the truth. Boxes mostly inside a bigger box are dropped (inline formulas inside their
+   paragraph), except inside an `image`: figures aren't read, so text the detector boxed there would be lost.
+   On handwriting the labels are unreliable: on a dense formula sheet most lines came back as `formula`
+   and were read with the formula prompt, prose included. There, layout-mode scores measure the detector
+   as much as the reader; check `cache/<page>.layout.png` before blaming the model.
    **Detection score** (`--layout-conf`, default 0.3): handwritten blocks score lower than printed ones, and
    the detector's own default of 0.5 dropped most of them. Another value writes to
    `runs/<model>+layout@<conf>/`, so thresholds can be compared side by side.
