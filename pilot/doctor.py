@@ -11,10 +11,12 @@ listed (they're downloaded by the run that needs them).
 """
 
 import importlib
+import os
 import platform
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from pilot import run
 from pipeline import course
@@ -88,6 +90,41 @@ def probe(what: str, code: str, timeout: int, hint: str = "", retries: int = 0) 
     return None
 
 
+def hub_cache(for_run: bool) -> None:
+    """The Hugging Face cache (HF_HUB_CACHE, e.g. on an external drive via .env) must exist before
+    a run downloads into it. A drive that isn't mounted is a FAIL, never a new folder on the internal
+    disk; a missing folder is created only when the user confirms."""
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    hub = Path(HF_HUB_CACHE)
+    where = "HF_HUB_CACHE" if os.environ.get("HF_HUB_CACHE") else "default location"
+    if hub.is_dir():
+        report("ok", "model cache", f"{hub} ({where})")
+        return
+    if hub.parts[:2] == ("/", "Volumes") and len(hub.parts) > 2:
+        drive = Path(*hub.parts[:3])
+        if not drive.is_dir():
+            report("FAIL", "model cache", f"{drive} isn't mounted (connect it, or change .env)")
+            return
+    if not for_run:
+        report("WARN", "model cache", f"{hub} doesn't exist yet; the first run asks to create it")
+        return
+    if sys.stdin.isatty():
+        try:
+            answer = input(
+                f"Model cache {hub} doesn't exist. Create it and download models there? [y/N] "
+            )
+        except EOFError:  # Ctrl-D or closed input: no
+            answer = ""
+        if answer.strip().lower() in ("y", "yes"):
+            hub.mkdir(parents=True)
+            report("ok", "model cache", f"{hub} created ({where})")
+            return
+    report(
+        "FAIL", "model cache", f"{hub} doesn't exist; create it, or run interactively to confirm"
+    )
+
+
 def sysctl(key: str) -> str:
     return subprocess.run(
         ["sysctl", "-n", key], capture_output=True, text=True, check=False
@@ -145,6 +182,7 @@ def main() -> None:
         report("ok" if ok else "FAIL", "Apple Vision reads the synthetic page", out[:40] + "…")
 
     # models and disk
+    hub_cache(for_run=model is not None)
     from huggingface_hub import scan_cache_dir
     from huggingface_hub.errors import CacheNotFound
 
@@ -168,17 +206,29 @@ def main() -> None:
             report("ok", f"model {key}", f"downloads now ({size} GB)")
         else:
             report("info", f"model {key}", f"not downloaded ({size} GB, fetched by its first run)")
-    free = shutil.disk_usage(run.PILOT).free / 1e9
-    if free < download_gb + MIN_FREE_GB:
-        need = f"{download_gb:.1f} GB download + " if download_gb else ""
-        report(
-            "FAIL",
-            "free disk",
-            f"{free:.1f} GB, this run needs {need}{MIN_FREE_GB} GB room. "
-            "Free space, or `just clean-models` to drop models you've ruled out",
-        )
+    # downloads go to the Hugging Face cache (HF_HUB_CACHE, e.g. from .env), outputs to pilot/
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    hub = Path(HF_HUB_CACHE)
+    while not hub.exists():  # not created before the first download
+        hub = hub.parent
+    disks = {"free disk": (run.PILOT, 0.0)}
+    if hub.stat().st_dev == run.PILOT.stat().st_dev:
+        disks["free disk"] = (run.PILOT, download_gb)
     else:
-        report("ok", "free disk", f"{free:.1f} GB")
+        disks["free disk (model cache)"] = (hub, download_gb)
+    for what, (where, download) in disks.items():
+        free = shutil.disk_usage(where).free / 1e9
+        if free < download + MIN_FREE_GB:
+            need = f"{download:.1f} GB download + " if download else ""
+            report(
+                "FAIL",
+                what,
+                f"{free:.1f} GB, this run needs {need}{MIN_FREE_GB} GB room. "
+                "Free space, or `just clean-models` to drop models you've ruled out",
+            )
+        else:
+            report("ok", what, f"{free:.1f} GB")
 
     # inputs and tools
     n = len([p for p in (run.PILOT / "scans").iterdir() if not p.name.startswith(".")])

@@ -1,5 +1,7 @@
 # Pass recipe arguments as "$@", so quoted globs like --pages 'p*' reach Python unexpanded
 set positional-arguments
+# Local settings from a git-ignored .env, e.g. HF_HUB_CACHE (see docs/pilot.md, Disk space)
+set dotenv-load
 
 # List recipes
 default:

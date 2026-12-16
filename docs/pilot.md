@@ -226,3 +226,16 @@ model 0.1 GB, OvisOCR3 1.7 GB (original) plus 0.6 GB converted in `pilot/models/
 PaddleOCR-VL 1.8 GB, GLM-OCR 2.2 GB, OvisOCR3 another ~1.7 GB converted; about 33 GB for all of them. Each is downloaded by its first `just run`. That run checks first
 whether the disk can hold the download plus 2 GB, and stops before downloading if not. `just clean-models`
 deletes downloaded models you've ruled out; delete converted ones in `pilot/models/` by hand.
+
+Downloads go to the Hugging Face cache, `~/.cache/huggingface/hub` by default. To keep the models on
+another disk, put the location into a `.env` file in the repository root (git-ignored; `just` reads it,
+plain `uv run` doesn't):
+
+```bash
+HF_HUB_CACHE=/path/to/huggingface/hub
+```
+
+Copy or move the existing `hub` folder there to keep the downloaded models. Before each run, `just doctor`
+checks the cache: a drive under `/Volumes` that isn't connected stops the run (no folder is created on the
+internal disk instead), and a missing folder is created only after you confirm. The disk check then looks
+at that disk for the downloads. Converted models (OvisOCR3) stay in `pilot/models/`.
