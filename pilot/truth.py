@@ -24,6 +24,7 @@ import fnmatch
 import html
 import json
 import math
+import re
 import shlex
 import sys
 from collections import Counter
@@ -55,8 +56,9 @@ class Candidate:
 
 
 def family(reader: str) -> str:
-    """Model family of a run: 'paddleocr-vl+layout@0.5+texteller' -> 'paddleocr-vl'."""
-    return reader.split("+")[0].split("@")[0]
+    """Model family of a run, sizes of one model counted as one family:
+    'paddleocr-vl+layout@0.5+texteller' -> 'paddleocr-vl', 'qwen3-vl-8b' -> 'qwen3-vl'."""
+    return re.sub(r"-\d+(?:\.\d+)?b$", "", reader.split("+")[0].split("@")[0])
 
 
 def page_of(stem: str) -> str:
@@ -496,6 +498,8 @@ def selftest() -> None:
         return Candidate(reader, "p", text, flag=flag)
 
     assert family("paddleocr-vl+layout@0.5+texteller") == "paddleocr-vl"
+    assert family("qwen3-vl-4b") == family("qwen3-vl-8b+layout") == "qwen3-vl"
+    assert family("ovisocr3") == "ovisocr3"
     good = "Eine Folge heißt konvergent, wenn für jedes epsilon ein N existiert."
     # two near-identical runs of one family must not out-vote the others
     pages = {
