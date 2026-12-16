@@ -440,7 +440,7 @@ def score(pred_md: str, truth_md: str) -> dict[str, float | None]:
         "cer_math": cer(pm, tm),
         "cer_code": cer(pc, tc),
         "words": word_recall(pred_md, tp),
-        "umlaut_words": word_recall(pp, tp, umlaut_only=True),
+        "umlaut_words": word_recall(pred_md, tp, umlaut_only=True),
     }
 
 
@@ -624,6 +624,9 @@ def selftest() -> None:
     # a stray $ doesn't swap prose and math beyond its paragraph
     assert split("Preis 5$ pro Stück\n\nDann $x$ gilt") == ("Preis 5$ pro Stück Dann gilt", "x", "")
     assert split("$$\na\n+ b\n$$")[1] == "a+b"  # display math over lines, no blank one
+    # words and umlaut_words both search the whole output, German words in \text{} included
+    s = score("$\\text{für alle } n$", "für alle $n$")
+    assert s["words"] == s["umlaut_words"] == 1.0, s
     # a loop far longer than the truth scores 100%, not thousands
     assert score("ab " * 1000, "ab")["cer_all"] == 1.0
     # numbering: circled, "1.", "1)" and "(1)" are equal; a different number is not
