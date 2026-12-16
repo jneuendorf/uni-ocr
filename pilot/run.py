@@ -628,6 +628,7 @@ def main() -> None:
             hit_max = gen_tokens >= args.max_tokens
             extra: dict[str, Any] = {"prompt": prompt}
             out = IMG_TAG.sub("[FIGURE]", out)  # OvisOCR3 marks figures as image crops
+            out = html_tables_to_markdown(out)  # OvisOCR3 writes tables as HTML
             if spec.doclang:
                 (out_dir / f"{scan.stem}.doclang").write_text(out + "\n")
                 out, valid = doclang_to_markdown(out)
