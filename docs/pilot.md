@@ -100,6 +100,8 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    more vision tokens for dense pages. Broken DocLang (1 of 16 pilot pages) is stripped of its tags
    instead, and the page's `.json` gets `"doclang_invalid": true`.
    Re-running skips finished pages (`--force` redoes them, `--pages '00*'` selects a subset).
+   `--pages` is a glob over page names (`p-test-p001`; a PDF page gets `-p001` etc.), as in `eval`,
+   `truth-draft` and `truth-compare`; in `run` it may also name the scan file (`p-test.pdf`).
    **Blank pages** are not read: readers invent text on them (Qwen3-VL-8B wrote a whole chapter on an
    empty grid page, at 0.994 mean token probability). A page counts as blank at most 300 dark pixels,
    measured at 1000 px width without the margins, grid lines and show-through (`ink_pixels` in

@@ -1,7 +1,7 @@
 """Run one OCR model over all pilot scans.
 
     uv run python -m pilot.run MODEL [--pages GLOB] [--force] [--layout [--layout-conf C]]   # or: just run MODEL
-    uv run python -m pilot.run --selftest   # OTSL and HTML table conversion
+    uv run python -m pilot.run --selftest   # OTSL and HTML table conversion, --pages matching
 
 Inputs (pilot/scans/): images, and PDFs. Everything is first turned upright by its text
 direction (Apple Vision, pipeline/pages.py) into pilot/cache/. A PDF page becomes pilot/cache/<pdf>-p001.png:
@@ -15,6 +15,7 @@ peak memory, token-probability stats). Pages that already have output are skippe
 """
 
 import argparse
+import fnmatch
 import json
 import math
 import re
@@ -275,17 +276,23 @@ def variants(master: Path) -> list[Path]:
     return outs
 
 
+def selected(src: Path, page: Path, pattern: str) -> bool:
+    """--pages matches a page name (p-test-p001), as in eval and truth, or a scan file (p-test.pdf)."""
+    return fnmatch.fnmatch(page.stem, pattern) or fnmatch.fnmatch(src.name, pattern)
+
+
 def inputs(pattern: str) -> list[Path]:
-    pages = []
-    for p in sorted((PILOT / "scans").glob(pattern)):
+    """Upright pages of all scans and master variants that match `pattern` (see selected())."""
+    pages: list[tuple[Path, Path]] = []
+    for p in sorted((PILOT / "scans").glob("*")):
         if p.suffix.lower() == ".pdf":
-            pages += pdf_pages(p, CACHE)
+            pages += [(p, q) for q in pdf_pages(p, CACHE)]
         elif p.suffix.lower() in IMAGE_EXT:
-            pages.append(upright_image(p, CACHE))
-    for p in sorted((PILOT / "masters").glob(pattern)):
+            pages.append((p, upright_image(p, CACHE)))
+    for p in sorted((PILOT / "masters").glob("*")):
         if p.suffix.lower() in IMAGE_EXT:
-            pages += variants(upright_image(p, CACHE))
-    return pages
+            pages += [(p, q) for q in variants(upright_image(p, CACHE))]
+    return [q for p, q in pages if selected(p, q, pattern)]
 
 
 def converted_dir(key: str) -> Path:
@@ -541,6 +548,9 @@ def selftest() -> None:
 |  | z |"""
     assert otsl_to_markdown(otsl) == want, otsl_to_markdown(otsl)
     assert to_markdown("page_number", "12") == ""
+    pdf, page = Path("p-test.pdf"), Path("cache/p-test-p001.png")
+    assert all(selected(pdf, page, g) for g in ("*", "p-test*", "p-test.pdf", "p-test-p001"))
+    assert not selected(pdf, page, "p-test-p002")
     html = (
         '<table class="t"><thead><tr><th>a</th><th colspan="2">b|c</th></tr></thead>'
         '<tbody><tr><td rowspan="2">x &amp; y</td><td>1</td><td>2<br>3</td></tr>'
@@ -563,7 +573,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("model", choices=[*MODELS, VISION])
     ap.add_argument(
-        "--pages", default="*", help="glob over pilot/scans and pilot/masters, e.g. '00*'"
+        "--pages",
+        default="*",
+        help="glob over page names (p-test-p001) or scan files (p-test.pdf), e.g. '00*'",
     )
     ap.add_argument("--force", action="store_true", help="re-run pages that have output")
     ap.add_argument(
