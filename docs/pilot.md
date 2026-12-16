@@ -10,7 +10,7 @@ GPU, Apple Vision, downloaded models, disk, sleep setting); `just run` runs it f
 ## Layout
 
 ```
-pyproject.toml            # uv project: mlx-vlm, pillow, rapidfuzz, pypdfium2, pyobjc-framework-vision
+pyproject.toml            # uv project: mlx-vlm, huggingface-hub, pillow, pypdfium2, pyobjc-framework-vision, rapidfuzz, scipy
 pilot/
   scans/<page>.png        # your pilot scans: png/jpg/tif, or multi-page PDFs
   masters/<page>.png      # optional: 400 dpi color scans for the dpi/color experiment
