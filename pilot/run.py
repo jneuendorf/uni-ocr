@@ -290,10 +290,13 @@ def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
     formulas as separate boxes inside their paragraph, and they must not be read twice. Boxes
     inside an image are kept: an image isn't read, and on handwriting the detector draws them
     around text too.
-    The cache is redone when the scan changed or it was made with another `conf`."""
+    Another `conf` than the default gets its own files (<page>@<conf>.layout.json, crops in
+    cache/<page>@<conf>/), so runs at different thresholds don't overwrite each other's crops.
+    The cache is redone when the scan changed."""
     from PIL import Image, ImageDraw
 
-    cache = CACHE / f"{scan.stem}.layout.json"
+    stem = scan.stem + ("" if conf == LAYOUT_CONF else f"@{conf:g}")
+    cache = CACHE / f"{stem}.layout.json"
     if fresh(cache, scan):
         cached = json.loads(cache.read_text())
         if isinstance(cached, dict) and (cached.get("conf"), cached.get("v")) == (
@@ -311,7 +314,7 @@ def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
         )
     ]
     blocks.sort(key=lambda b: b["reading_order"])
-    crops = CACHE / scan.stem
+    crops = CACHE / stem
     crops.mkdir(parents=True, exist_ok=True)
     for old in crops.glob("*.png"):
         old.unlink()
@@ -331,7 +334,7 @@ def page_blocks(scan: Path, model, conf: float) -> list[dict[str, Any]]:
         im.crop(box).save(b["crop"])
         draw.rectangle(box, outline="red", width=3)
         draw.text((box[0] + 4, box[1] + 2), f"{n} {b['label']} {b['score']:.2f}", fill="red")
-    overlay.save(CACHE / f"{scan.stem}.layout.png")
+    overlay.save(CACHE / f"{stem}.layout.png")
     cache.write_text(
         json.dumps({"conf": conf, "v": LAYOUT_CACHE, "blocks": blocks}, indent=2) + "\n"
     )
