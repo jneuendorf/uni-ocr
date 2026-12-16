@@ -9,6 +9,11 @@ Ground truth: pilot/truth/<page>.md, also used for variants <page>@300-gray etc.
 Model output: pilot/runs/<model>/<page>.md (+ .json from run.py).
 Lower CER is better; 0 = perfect, 100% = as bad as it gets (capped: a repetition loop on a page with
 little text would otherwise score thousands of percent and swamp the mean of all pages).
+A page that hit the token cap is scored with its loops cut to one copy (cut_loops), and the loops
+column shows how often that happened. CER means are weighted by truth length, with a 95% bootstrap
+interval for cer_all. A page whose truth has no math (or code, or prose) but whose output has some
+still counts in that column, at 100%, weighted by the invented part's length up to the page's truth
+length (weights()).
 
 A truth page drafted from a reader's output keeps some of that reader's choices (line breaks, what
 sits inside $...$, small slips missed while correcting), so that reader scores too well on it.
@@ -449,6 +454,82 @@ def mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
+# A loop: one piece repeated at least LOOP_MIN_COPIES times, LOOP_MIN_CHARS or more in all
+LOOP_MIN_COPIES, LOOP_MIN_CHARS, LOOP_MAX_PERIOD = 5, 100, 2000
+
+
+def cut_loops(text: str) -> str:
+    """Each repetition loop collapsed to one copy of the repeated piece, wherever it is (a layout
+    run loops per block, mid-page). The pipeline would cut loops the same way, so the score shows
+    what the reader got right besides the loop, instead of 100% for the whole page."""
+    a = np.frombuffer(text.encode("utf-32-le"), dtype=np.uint32)
+    while True:
+        best = None  # (run length, period, start, end)
+        for p in range(1, min(LOOP_MAX_PERIOD, len(a) // LOOP_MIN_COPIES) + 1):
+            eq = np.concatenate(([0], (a[p:] == a[:-p]).astype(np.int8), [0]))
+            d = np.diff(eq)
+            starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+            if not len(starts):
+                continue
+            k = int(np.argmax(ends - starts))
+            n = int(ends[k] - starts[k])  # chars equal to the one p before: copies - 1 periods
+            if n >= max(LOOP_MIN_CHARS, (LOOP_MIN_COPIES - 1) * p) and (not best or n > best[0]):
+                best = (n, p, int(starts[k]), int(ends[k]))
+        if not best:
+            return a.tobytes().decode("utf-32-le")
+        _, p, start, end = best
+        a = np.concatenate((a[: start + p], a[end + p :]))
+
+
+def part_lengths(md: str) -> dict[str, int]:
+    """Length of what each CER column compares on a page, normalized as score() compares it."""
+    prose, math, code = split(md)
+    n_all = len(norm_all(md))
+    return {
+        "cer_all": n_all,
+        "cer_all_others": n_all,
+        "cer_blocks": sum(map(len, blocks(md))),
+        "cer_text": len(prose),
+        "cer_math": len(math),
+        "cer_code": len(code),
+    }
+
+
+def weights(pred_md: str, truth_md: str) -> dict[str, int]:
+    """What each CER column of a page weighs in the means: the truth's length of that part, so a
+    cover page with 30 characters doesn't count as much as a dense one with 4000. A page without
+    the part (no math, say) still counts if the reader wrote one anyway (prose as LaTeX, a made-up
+    code fence): cer() scores it 100%, weighted by the invented part's length but at most the
+    page's truth length, so an invention can't outweigh the page. If neither has the part, the
+    page doesn't count there. A blank page (empty truth) weighs 0 everywhere: nothing to cap by."""
+    truth, pred = part_lengths(unmark(truth_md)), part_lengths(pred_md)
+    return {col: n or min(pred[col], truth["cer_all"]) for col, n in truth.items()}
+
+
+def weighted(rows: list[dict], col: str) -> float | None:
+    """Mean of a column over pages; CER columns weighted by the page's weights()."""
+    if col not in WEIGHTED:
+        return mean(r.get(col) for r in rows)
+    pairs = [
+        (r[col], r["_weight"][col]) for r in rows if r.get(col) is not None and r["_weight"][col]
+    ]
+    total = sum(w for _, w in pairs)
+    return sum(x * w for x, w in pairs) / total if total else None
+
+
+def interval(rows: list[dict], col: str, n: int = 2000) -> tuple[float, float] | None:
+    """95% bootstrap interval of the weighted mean: pages drawn with replacement. With few pages
+    it is wide; models whose intervals overlap a lot aren't told apart by this pilot."""
+    if len(rows) < 2:
+        return None
+    rng = np.random.default_rng(0)  # fixed: the same table on every run
+    means = [
+        weighted([rows[i] for i in rng.integers(len(rows), size=len(rows))], col) for _ in range(n)
+    ]
+    xs = np.array([m for m in means if m is not None])
+    return (float(np.percentile(xs, 2.5)), float(np.percentile(xs, 97.5))) if len(xs) else None
+
+
 def fmt(x, pct=True):
     if x is None:
         return "—"
@@ -456,6 +537,7 @@ def fmt(x, pct=True):
 
 
 # self_conf: the model's own confidence (VLMs: mean token probability, Apple Vision: mean line confidence)
+# loops: share of pages that hit the token cap (scored with the loop cut, see cut_loops)
 COLS = [
     "cer_all",
     "cer_all_others",
@@ -469,7 +551,9 @@ COLS = [
     "seconds",
     "peak_memory_gb",
     "self_conf",
+    "loops",
 ]
+WEIGHTED = {"cer_all", "cer_all_others", "cer_blocks", "cer_text", "cer_math", "cer_code"}
 
 
 def others(cer_all: float | None, run: str, source: str | None) -> float | None:
@@ -500,10 +584,14 @@ def main() -> None:
             truth = truths.get(master)  # dpi/color variants share their master's truth
             if truth is None or not fnmatch.fnmatch(page, args.pages):
                 continue
-            meta = run / f"{page}.json"
-            row = score(pred.read_text(), truth) | (
-                json.loads(meta.read_text()) if meta.exists() else {}
-            )
+            meta_file = run / f"{page}.json"
+            meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
+            text = pred.read_text()
+            loop = bool(meta.get("hit_max_tokens"))
+            scored = cut_loops(text) if loop else text
+            row = score(scored, truth) | meta
+            row["loops"] = float(loop)
+            row["_weight"] = weights(scored, truth)
             row["self_conf"] = row.get("mean_token_prob", row.get("mean_line_conf"))
             row["cer_all_others"] = others(row["cer_all"], run.name, sources.get(master))
             rows.append(row)
@@ -517,9 +605,10 @@ def main() -> None:
                 )
         if rows:
             cells = [
-                fmt(mean(r.get(c) for r in rows), pct=c not in ("seconds", "peak_memory_gb"))
-                for c in COLS
+                fmt(weighted(rows, c), pct=c not in ("seconds", "peak_memory_gb")) for c in COLS
             ]
+            if ci := interval(rows, "cer_all"):
+                cells[0] += f" ({100 * ci[0]:.0f}–{100 * ci[1]:.0f})"
             n = sum(r["cer_all_others"] is not None for r in rows)
             i = COLS.index("cer_all_others")
             cells[i] += f" ({n})"
@@ -621,6 +710,39 @@ def selftest() -> None:
         assert score(f"a\n\n{rule}\n\nb", "a\n\nb")["cer_all"] == 0.0, rule
     assert split("a -- b ---")[0] == "a -- b ---"
     assert split("- a\n- b")[0] == "- a - b"  # list items aren't rules
+    # a loop collapses to one copy, at the end or mid-page; short repetitions stay
+    assert cut_loops("Satz 1\n" + "\\(T_3\\)\n" * 300 + "\\(T") == "Satz 1\n\\(T_3\\)"
+    assert cut_loops("a " + "x = 1 \\quad " * 40 + "\n\nEnde") == "a x = 1 \\quad\n\nEnde"
+    assert (
+        cut_loops("| a | a | a | a | a |\n---\nab ab ab") == "| a | a | a | a | a |\n---\nab ab ab"
+    )
+    # CER means are weighted by truth length; other columns by page
+    rows = [
+        {"cer_all": 1.0, "words": 1.0, "_weight": {"cer_all": 30}},
+        {"cer_all": 0.1, "words": 0.0, "_weight": {"cer_all": 270}},
+    ]
+    assert abs((weighted(rows, "cer_all") or 0) - 0.19) < 1e-9 and weighted(rows, "words") == 0.5
+    lo, hi = interval(rows, "cer_all") or (0, 0)
+    assert 0.1 <= lo <= 0.19 <= hi <= 1.0
+
+    def row(pred: str, truth: str) -> dict:
+        return score(pred, truth) | {"_weight": weights(pred, truth)}
+
+    # math invented on a math-free page counts at 100%, weighted by its length
+    plain, invented = "Jede Folge ist beschränkt.", "$Jede Folge ist beschränkt.$"
+    assert row(invented, plain)["cer_math"] == 1.0
+    assert weights(invented, plain)["cer_math"] == len("JedeFolgeistbeschränkt.")
+    math_page = "Es gilt $a+b$."
+    assert weighted([row(math_page, math_page), row(invented, plain)], "cer_math") == 23 / 26
+    # neither has math: the page doesn't count there
+    assert weights(plain, plain)["cer_math"] == 0 and row(plain, plain)["cer_math"] is None
+    assert weighted([row(plain, plain)], "cer_math") is None
+    # an invention weighs at most the page's truth length, here 4 characters
+    fence = "kurz\n\n```\n" + "\n".join(f"x{i} = {i}" for i in range(50)) + "\n```"
+    assert weights(fence, "kurz")["cer_code"] == 4 and row(fence, "kurz")["cer_code"] == 1.0
+    # same rule for cer_blocks (a figure-only truth has no blocks); a blank page counts nowhere
+    assert weights("Erfunden", "[FIGURE: Skizze]")["cer_blocks"] == len("Erfunden")
+    assert not any(weights("Erfundener Text", "").values())
     # a stray $ doesn't swap prose and math beyond its paragraph
     assert split("Preis 5$ pro Stück\n\nDann $x$ gilt") == ("Preis 5$ pro Stück Dann gilt", "x", "")
     assert split("$$\na\n+ b\n$$")[1] == "a+b"  # display math over lines, no blank one

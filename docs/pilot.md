@@ -134,7 +134,7 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
 
 | Column | Meaning |
 |--------|---------|
-| `cer_all` | Character error rate over the whole page (edits ÷ truth length; whitespace runs, table separator rows and horizontal rules normalized). Guess markers `[?…]` in the truth are removed, their content counts. Lower is better; 0 = perfect. Capped at 100% per page, so one repetition loop can't swamp the mean. |
+| `cer_all` | Character error rate over the whole page (edits ÷ truth length; whitespace runs, table separator rows and horizontal rules normalized). Guess markers `[?…]` in the truth are removed, their content counts. Lower is better; 0 = perfect. Capped at 100% per page. In parentheses: the 95% bootstrap interval over pages; models whose intervals overlap a lot aren't told apart by this pilot. |
 | `cer_blocks` | CER with the page's blocks (separated by blank lines) matched in **any order**, and the forgiving rules of `cer_text`/`cer_math`/`cer_code`. Swapped blocks cost nothing, wrong characters count fully. A reader that writes two blocks as one, or one as two, isn't charged twice. Never worse than the same comparison in reading order. The fair column for pages without a natural order, like cheat sheets. |
 | `order` | Reading order on its own: the share of matched block pairs that are in the truth's relative order (100% = same order, 0% = reversed). Blocks that hardly match don't count; `—` below two blocks. |
 | `cer_all_others` | `cer_all` on only the pages whose truth was drafted from another model family (sizes of one model, e.g. Qwen3-VL 4B and 8B, are one family; `pilot/truth/SOURCES.txt`), page count in parentheses. A draft keeps some of its reader's choices, so that reader scores too well on its own drafts; if it also wins here, the lead is real. |
@@ -145,6 +145,13 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
 | `umlaut_words` | Share of truth words with ä/ö/ü/ß that appear exactly in the output. This is the German-specific check. |
 | `self_conf` | Model's own average confidence (VLMs: token probability; Apple Vision: line confidence). The pilot question: does a low value predict a high CER on *your* pages? If yes, it's a usable confidence signal. |
 | `seconds`, `peak_memory_gb` | Per page. Multiply by your page count for the runtime estimate. |
+| `loops` | Share of pages that hit the token cap, nearly always a repetition loop (the model's confidence stays high in one, so `self_conf` misses it). These pages are scored with each loop cut to one copy, as the pipeline would do; the rest of the page still counts. |
+
+The CER columns average pages weighted by their truth length (a 30-character cover page counts 1/150 as
+much as a 4500-character formula sheet); the other columns average pages equally. A page without math
+(or code, or prose) in its truth still counts in that column if the reader wrote some anyway (prose as
+LaTeX, a made-up code fence): at 100%, weighted by the invented part's length, capped at the page's
+truth length.
 
 Ground-truth files are page-level, so these scores compare **whole-page** transcription. Reading order
 and formatting differences (e.g. "für alle" inside vs. outside a formula) show up as errors too. That
