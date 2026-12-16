@@ -83,6 +83,12 @@ class TexTeller:
         self.model = model.to(self.device).eval()
         self.tok: Any = AutoTokenizer.from_pretrained(REPO, revision=REVISION)
 
+    def memory_gb(self) -> float | None:
+        """Memory the GPU driver holds for torch now (MPS only), in GB."""
+        if self.device != "mps":
+            return None
+        return self.torch.mps.driver_allocated_memory() / 1e9
+
     def read(self, im: Image.Image) -> tuple[str, list[float]]:
         """LaTeX of the formula image, and the log-probability of each generated token."""
         torch, tok = self.torch, self.tok
@@ -106,6 +112,28 @@ class TexTeller:
         lps = [float(s) for s in scores[0] if math.isfinite(float(s))]
         text = tok.decode(out.sequences[0], skip_special_tokens=True)
         return clean_latex(text), lps
+
+
+def page_totals(meta: dict[str, Any], blocks: list[dict[str, Any]], secs: float) -> dict[str, Any]:
+    """Page totals of the combined run, as a pipeline using both readers would spend them: the
+    layout run's time without its formula blocks plus TexTeller's, and the confidence over all
+    blocks' tokens (each block's mean weighted by its token count)."""
+    redone = [b for b in blocks if "base_text" in b]
+    seconds = meta["seconds"] - sum(b["base_seconds"] for b in redone) + secs
+    scored = [b for b in blocks if "mean_token_prob" in b and b.get("generated_tokens")]
+    n = sum(b["generated_tokens"] for b in scored)
+    out: dict[str, Any] = {
+        "seconds": round(seconds, 2),
+        "base_seconds": meta["seconds"],
+        "texteller_seconds": secs,
+        "generated_tokens": sum(b.get("generated_tokens", 0) for b in blocks),
+    }
+    if n:
+        out["mean_token_prob"] = (
+            sum(b["mean_token_prob"] * b["generated_tokens"] for b in scored) / n
+        )
+        out["min_token_prob"] = min(b["min_token_prob"] for b in scored)
+    return out
 
 
 def main() -> None:
@@ -138,6 +166,7 @@ def main() -> None:
         if any("text" not in b for b in meta["blocks"] if b["kind"] != "figure"):
             sys.exit(f"{page.name}: blocks have no text; re-run `just run ... --layout --force`")
         reader = reader or TexTeller()
+        peak = reader.memory_gb()
         t0 = time.perf_counter()
         parts, blocks = [], []
         for b in meta["blocks"]:
@@ -147,22 +176,30 @@ def main() -> None:
                 continue
             tb = time.perf_counter()
             text, lps = reader.read(Image.open(b["crop"]))
+            peak = max(peak or 0, reader.memory_gb() or 0) or None
             parts.append(to_markdown("formula", text))
             blocks.append(
                 {
                     **b,
                     "base_text": b["text"],
+                    "base_seconds": b["seconds"],
+                    "base_generated_tokens": b.get("generated_tokens"),
                     "text": text,
                     "reader": f"{REPO}@{REVISION[:12]}",
                     "seconds": round(time.perf_counter() - tb, 2),
+                    "generated_tokens": len(lps),
                     **token_prob_stats(lps),
                 }
             )
         n = sum(b["kind"] == "formula" for b in blocks)
         secs = round(time.perf_counter() - t0, 2)
         new = {**meta, "formula_reader": REPO, "formula_revision": REVISION, "blocks": blocks}
-        new["texteller_seconds"] = secs
-        (out_dir / f"{page.stem}.md").write_text("\n\n".join(parts) + "\n")
+        for k in ("mean_token_prob", "min_token_prob", "p05_token_prob"):  # the layout model's
+            new.pop(k, None)
+        new.update(page_totals(meta, blocks, secs))
+        # both readers in turn: the larger of the two (MPS driver memory; on CPU the base's only)
+        new["peak_memory_gb"] = round(max(meta.get("peak_memory_gb") or 0, peak or 0), 2)
+        (out_dir / f"{page.stem}.md").write_text("\n\n".join(p for p in parts if p) + "\n")
         (out_dir / page.name).write_text(json.dumps(new, indent=2) + "\n")
         print(f"{page.stem}: {n} formula block(s), {secs}s")
 
@@ -170,6 +207,29 @@ def main() -> None:
 def selftest() -> None:
     assert clean_latex(r" 2^{\# \mbox{Tm}\cdot\hbox {x}} ") == r"2^{\# \text{Tm}\cdot\text {x}}"
     assert clean_latex(r"\mboxed") == r"\mboxed"  # only the whole command
+    meta = {"seconds": 10.0}
+    blocks = [
+        {
+            "kind": "text",
+            "seconds": 4.0,
+            "generated_tokens": 30,
+            "mean_token_prob": 0.9,
+            "min_token_prob": 0.5,
+        },
+        {
+            "kind": "formula",
+            "base_text": "x",
+            "base_seconds": 5.0,
+            "seconds": 1.0,
+            "generated_tokens": 10,
+            "mean_token_prob": 0.5,
+            "min_token_prob": 0.2,
+        },
+        {"kind": "figure", "text": "", "seconds": 0},
+    ]
+    t = page_totals(meta, blocks, 2.0)
+    assert t["seconds"] == 7.0 and t["generated_tokens"] == 40, t  # 10 - 5 + 2
+    assert abs(t["mean_token_prob"] - 0.8) < 1e-9 and t["min_token_prob"] == 0.2, t
     print("selftest ok")
 
 
