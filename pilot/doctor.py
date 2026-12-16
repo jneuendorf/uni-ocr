@@ -24,6 +24,11 @@ from pipeline import course
 MODEL_GB = {
     "mlx-community/PaddleOCR-VL-1.8-4bit": 0.72,
     "mlx-community/GLM-OCR-4bit": 1.25,
+    "mlx-community/PaddleOCR-VL-1.8-8bit": 1.1,
+    "mlx-community/GLM-OCR-8bit": 1.59,
+    "mlx-community/PaddleOCR-VL-1.8-bf16": 1.81,
+    "mlx-community/GLM-OCR-bf16": 2.21,
+    "mlx-community/Qwen3-VL-8B-Instruct-8bit": 9.86,
     "mlx-community/Qwen3-VL-4B-Instruct-4bit": 3.11,
     "mlx-community/Qwen3-VL-8B-Instruct-4bit": 5.78,
     "ATH-MaaS/OvisOCR3": 1.71,  # original weights, converted to MLX on first use

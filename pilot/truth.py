@@ -57,8 +57,10 @@ class Candidate:
 
 def family(reader: str) -> str:
     """Model family of a run, sizes of one model counted as one family:
-    'paddleocr-vl+layout@0.5+texteller' -> 'paddleocr-vl', 'qwen3-vl-8b' -> 'qwen3-vl'."""
-    return re.sub(r"-\d+(?:\.\d+)?b$", "", reader.split("+")[0].split("@")[0])
+    'paddleocr-vl+layout@0.5+texteller' -> 'paddleocr-vl', 'qwen3-vl-8b' -> 'qwen3-vl',
+    'glm-ocr-8bit' -> 'glm-ocr' (quantizations too)."""
+    run = reader.split("+")[0].split("@")[0]
+    return re.sub(r"(?:-\d+(?:\.\d+)?b)?(?:-(?:\d+bit|bf16))?$", "", run)
 
 
 def page_of(stem: str) -> str:
@@ -499,7 +501,9 @@ def selftest() -> None:
 
     assert family("paddleocr-vl+layout@0.5+texteller") == "paddleocr-vl"
     assert family("qwen3-vl-4b") == family("qwen3-vl-8b+layout") == "qwen3-vl"
-    assert family("ovisocr3") == "ovisocr3"
+    assert family("ovisocr3") == family("ovisocr3-8bit+layout") == "ovisocr3"
+    assert family("qwen3-vl-8b-8bit") == "qwen3-vl"
+    assert family("glm-ocr-bf16") == "glm-ocr"
     good = "Eine Folge heißt konvergent, wenn für jedes epsilon ein N existiert."
     # two near-identical runs of one family must not out-vote the others
     pages = {

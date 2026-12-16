@@ -73,6 +73,15 @@ the revision and rerun with `--force`. Each page's `.json` records the revision 
    ```bash
    just run granite-docling
    ```
+   The sub-1B models also run at 8-bit and at full precision (`paddleocr-vl-8bit`, `paddleocr-vl-bf16`, …
+   for `glm-ocr` and `ovisocr3` too): small models lose more to 4-bit than large ones, and they're compared
+   with Granite at bf16. Qwen3-VL-8B also runs at 8-bit (`qwen3-vl-8b-8bit`, ~12 GB peak); its bf16 weights
+   (17.5 GB) don't fit 24 GB. Precisions of one model count as one family.
+   MLX builds, each pinned to a revision: PaddleOCR-VL's, GLM-OCR's and Qwen3-VL's developers publish
+   none, so these come from `mlx-community` (the MLX project's community org, same conversion as
+   `mlx_vlm.convert`); Granite-Docling's is IBM's own (`ibm-granite/granite-docling-v2-500m-mlx`, bf16);
+   OvisOCR3 is converted from its original. In the quantized ones the vision encoder stays bf16, only
+   the language model is quantized.
    OvisOCR3 has no MLX build from a known source, so its first run converts the pinned original weights
    to 4-bit MLX into `pilot/models/` (a few minutes, once). Its own task prompts are used: Markdown for
    whole pages, plain OCR and formula recognition per block in layout mode. Its figure references
@@ -213,6 +222,7 @@ the specialist models are meant to run on per-block crops after a layout model, 
 
 Model downloads (4-bit): PaddleOCR-VL 0.7 GB, GLM-OCR 1.3 GB, Qwen3-VL-4B 3.1 GB, Qwen3-VL-8B 5.8 GB, layout
 model 0.1 GB, OvisOCR3 1.7 GB (original) plus 0.6 GB converted in `pilot/models/`, Granite-Docling v2 1.1 GB
-(bf16); about 14 GB for all of them. Each is downloaded by its first `just run`. That run checks first
+(bf16); 8-bit: PaddleOCR-VL 1.1 GB, GLM-OCR 1.6 GB, Qwen3-VL-8B 9.9 GB, OvisOCR3 another ~1 GB converted; bf16:
+PaddleOCR-VL 1.8 GB, GLM-OCR 2.2 GB, OvisOCR3 another ~1.7 GB converted; about 33 GB for all of them. Each is downloaded by its first `just run`. That run checks first
 whether the disk can hold the download plus 2 GB, and stops before downloading if not. `just clean-models`
 deletes downloaded models you've ruled out; delete converted ones in `pilot/models/` by hand.

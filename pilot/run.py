@@ -54,7 +54,7 @@ class Model(NamedTuple):
     license: str  # of the weights, as stated on the model card
     prompt: str  # specialist models expect their own task prompt
     # > 0: no trusted MLX build exists, so the original weights are converted to MLX at this many
-    # bits on first use, into pilot/models/<key>-<bits>bit (see model_path)
+    # bits on first use, into pilot/models/<key>-<bits>bit (see model_path); 16: not quantized (bf16)
     convert_bits: int = 0
     # True: the model writes DocLang (whole page, its own layout), kept as <page>.doclang and
     # converted to Markdown by pilot/doclang.py
@@ -121,6 +121,54 @@ MODELS = {
         OVIS_MARKDOWN,
         convert_bits=4,
     ),
+    # 8-bit builds of the sub-1B models: at 4-bit small models lose more than large ones, and they
+    # are compared with Qwen3-VL at 4-bit and Granite-Docling at bf16
+    "paddleocr-vl-8bit": Model(
+        "mlx-community/PaddleOCR-VL-1.8-8bit",
+        "4c7db27f2445ca044fd9fca33096ad1e1733e166",
+        "Apache-2.0",
+        "OCR:",
+    ),
+    "glm-ocr-8bit": Model(
+        "mlx-community/GLM-OCR-8bit",
+        "350a346bea43468bcd202abb833f7d32e9a17237",
+        "MIT",
+        "Text Recognition:",
+    ),
+    "ovisocr3-8bit": Model(
+        "ATH-MaaS/OvisOCR3",
+        "5836ee09721235682afe7229595b688e7ba750bb",
+        "Apache-2.0",
+        OVIS_MARKDOWN,
+        convert_bits=8,
+    ),
+    # full precision (bf16), what the small models were trained in: does 8-bit still lose anything?
+    "paddleocr-vl-bf16": Model(
+        "mlx-community/PaddleOCR-VL-1.8-bf16",
+        "219fa00947a7e8b1af42acf87fe7ad0ab0c29198",
+        "Apache-2.0",
+        "OCR:",
+    ),
+    "glm-ocr-bf16": Model(
+        "mlx-community/GLM-OCR-bf16",
+        "24f15402e83baa0a80eeeaecf5480e172abc6f2e",
+        "MIT",
+        "Text Recognition:",
+    ),
+    "ovisocr3-bf16": Model(
+        "ATH-MaaS/OvisOCR3",
+        "5836ee09721235682afe7229595b688e7ba750bb",
+        "Apache-2.0",
+        OVIS_MARKDOWN,
+        convert_bits=16,
+    ),
+    # the best reader at 8-bit (~12 GB peak); bf16 (17.5 GB of weights) doesn't fit 24 GB
+    "qwen3-vl-8b-8bit": Model(
+        "mlx-community/Qwen3-VL-8B-Instruct-8bit",
+        "a0093b9b5fda6f76ddd4a462c6830ae7c4fe47ec",
+        "Apache-2.0",
+        PROMPT_GENERIC,
+    ),
     # official MLX build (bf16); reads whole pages only, layout included
     "granite-docling": Model(
         "ibm-granite/granite-docling-v2-500m-mlx",
@@ -154,6 +202,7 @@ LABEL_KIND = {  # PP-DocLayoutV3 label -> kind; everything else is "text"
     "number": "page_number",  # left out, like in the truth
 }
 LAYOUT_CACHE = 2  # bump when page_blocks keeps or drops other boxes, so cached layouts are redone
+PRECISION_RE = re.compile(r"-(?:\d+bit|bf16)$")  # "glm-ocr-bf16" uses glm-ocr's task prompts
 TASK_PROMPTS = {  # the specialists' own task prompts per kind; other models use their MODELS prompt
     "paddleocr-vl": {
         "text": "OCR:",
@@ -257,7 +306,10 @@ def model_path(key: str) -> tuple[str, str | None]:
         from mlx_vlm.convert import convert
 
         print(f"converting {m.repo} to MLX ({m.convert_bits}-bit) into {out.relative_to(PILOT)}")
-        convert(m.repo, str(out), quantize=True, q_bits=m.convert_bits, revision=m.revision)
+        if m.convert_bits >= 16:
+            convert(m.repo, str(out), dtype="bfloat16", revision=m.revision)
+        else:
+            convert(m.repo, str(out), quantize=True, q_bits=m.convert_bits, revision=m.revision)
     return str(out), None
 
 
@@ -670,7 +722,7 @@ def main() -> None:
                     parts.append(to_markdown(kind, ""))
                     blocks.append({**b, "text": "", "seconds": 0})
                     continue
-                task = TASK_PROMPTS.get(args.model, {}).get(kind, prompt)
+                task = TASK_PROMPTS.get(PRECISION_RE.sub("", args.model), {}).get(kind, prompt)
                 tb = time.perf_counter()
                 text, block_lps, last = generate(task, b["crop"], args.block_max_tokens)
                 parts.append(to_markdown(kind, text))
