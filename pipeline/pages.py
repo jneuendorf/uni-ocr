@@ -44,7 +44,18 @@ class VisionStuck(VisionFailed):
 
 
 def vision_lines(im, timeout: float = VISION_TIMEOUT_S) -> list[Any]:
-    """Apple Vision text lines (accurate mode, German first) as observations.
+    """Apple Vision text lines (accurate mode, German first) as observations. A Vision error is
+    retried once: the Neural Engine sometimes fails a request (e5rtError) and serves the next one."""
+    try:
+        return _vision_lines(im, timeout)
+    except VisionStuck:
+        raise  # a hang isn't retried: it would cost another full timeout
+    except VisionFailed:
+        return _vision_lines(im, timeout)
+
+
+def _vision_lines(im, timeout: float) -> list[Any]:
+    """One Apple Vision request.
 
     The request runs on a daemon thread so a Neural Engine hang can't block the run: after
     `timeout` seconds the request is cancelled and VisionStuck raised. A stuck thread is left
