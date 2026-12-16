@@ -39,7 +39,6 @@ import csv
 import heapq
 import json
 import math
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,7 +46,7 @@ import numpy as np
 from rapidfuzz.distance import Levenshtein
 from scipy.stats import beta
 
-from pilot.eval import cut_loops, norm_inline, unmark
+from pilot.eval import FIGURE_RE, cut_loops, norm_inline, unmark
 from pilot.run import CACHE, PILOT, to_markdown
 from pilot.truth import page_of, page_set
 
@@ -60,9 +59,6 @@ CONFIDENCE = 0.95
 AGREEMENT_GRID = [round(0.5 + 0.02 * i, 2) for i in range(26)]
 # claimed truth text: above any code point, so it matches no character of a later reading
 TAKEN = np.uint32(0xFFFFFFFF)
-# eval's figure stub; dropped before norm_inline, which splits math out first and so keeps a stub
-# with math in its description
-FIGURE_RE = re.compile(r"\[FIGURE(?::[^\]]*)?\]")
 
 
 @dataclass

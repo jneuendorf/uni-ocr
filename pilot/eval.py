@@ -52,6 +52,9 @@ PILOT = Path(__file__).parent
 _IN = r"((?:(?!\n[ \t]*\n).)+?)"
 MATH_RE = re.compile(rf"\$\${_IN}\$\$|\${_IN}\$|\\\[{_IN}\\\]|\\\({_IN}\\\)", re.DOTALL)
 CODE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+# a figure stub, [FIGURE] or [FIGURE: description]: not text; dropped before math is split out,
+# so math in a description ($x$-Achse) doesn't count in cer_math either
+FIGURE_RE = re.compile(r"\[FIGURE(?::[^\]]*)?\]")
 GERMAN_RE = re.compile(r"[äöüÄÖÜß]")
 # Numbering: circled numbers (①..⑳, as handwritten), "1.", "1)" and "(1)" are the same label, so at
 # a line start all become "1. " and elsewhere a circled number becomes "(1)". Only the number counts.
@@ -288,7 +291,6 @@ def norm_code(block: str) -> str:
 
 def norm_prose(prose: str) -> str:
     prose = norm_numbering(drop_rules(prose))
-    prose = re.sub(r"\[FIGURE(?::[^\]]*)?\]", " ", prose)  # figure stubs aren't text
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose)
 
@@ -301,7 +303,7 @@ def split(md: str) -> tuple[str, str, str]:
     """-> (prose, math, code); each part normalized for comparison."""
     md = unicodedata.normalize("NFC", md)
     code = "\n".join(norm_code(b) for b in CODE_RE.findall(md))
-    md = CODE_RE.sub(" ", md)
+    md = FIGURE_RE.sub(" ", CODE_RE.sub(" ", md))
     math = " ".join(math_body(m) for m in MATH_RE.finditer(md))
     return norm_prose(MATH_RE.sub(" ", md)), norm_math(math), code
 
@@ -314,7 +316,7 @@ def norm_inline(md: str) -> str:
         if i % 2:  # CODE_RE's one group: the code inside a fence
             out.append(norm_code(seg))
             continue
-        pos = 0
+        seg, pos = FIGURE_RE.sub(" ", seg), 0
         for m in MATH_RE.finditer(seg):
             out += [norm_prose(seg[pos : m.start()]), f"${norm_math(math_body(m))}$"]
             pos = m.end()
@@ -816,6 +818,9 @@ def selftest() -> None:
     ]  # code stays whole
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
+    # math in a figure description counts nowhere but cer_all, also where parts stay in place
+    assert split("Es gilt $a$.\n\n[FIGURE: Graph, $x$-Achse]")[:2] == ("Es gilt .", "a")
+    assert norm_inline("[FIGURE: Graph, $x$-Achse] Ende") == "Ende"
     # pages drafted from the same family don't count for cer_all_others
     assert others(0.1, "qwen3-vl-8b", "qwen3-vl-8b") is None
     assert others(0.1, "paddleocr-vl+layout", "paddleocr-vl@0.5") is None
