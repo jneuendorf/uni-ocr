@@ -289,8 +289,13 @@ def norm_code(block: str) -> str:
     return "\n".join(lines)
 
 
+# Quote styles: German „…“ and ‚…‘, English “…” and ‘…’, guillemets and ASCII are the same quote,
+# double or single. Readers pick a style, not the content.
+QUOTES = str.maketrans({c: '"' for c in "„“”‟«»＂"} | {c: "'" for c in "‚‘’‛‹›"})
+
+
 def norm_prose(prose: str) -> str:
-    prose = norm_numbering(drop_rules(prose))
+    prose = norm_numbering(drop_rules(prose)).translate(QUOTES)
     prose = re.sub(r"[#*_>|`]", "", prose)  # markdown syntax; delete, don't leave a space
     return norm(prose)
 
@@ -299,11 +304,19 @@ def math_body(m: re.Match) -> str:
     return next(g for g in m.groups() if g is not None)
 
 
+def unwrap_letters(md: str) -> str:
+    """A formula that is a single letter ($R$, \\(a\\)) becomes that letter in the prose: whether a
+    variable named in a sentence is set as math is a style choice, readers write it both ways."""
+    return MATH_RE.sub(
+        lambda m: b if re.fullmatch(r"[A-Za-z]", b := math_body(m).strip()) else m[0], md
+    )
+
+
 def split(md: str) -> tuple[str, str, str]:
     """-> (prose, math, code); each part normalized for comparison."""
     md = unicodedata.normalize("NFC", md)
     code = "\n".join(norm_code(b) for b in CODE_RE.findall(md))
-    md = FIGURE_RE.sub(" ", CODE_RE.sub(" ", md))
+    md = unwrap_letters(FIGURE_RE.sub(" ", CODE_RE.sub(" ", md)))
     math = " ".join(math_body(m) for m in MATH_RE.finditer(md))
     return norm_prose(MATH_RE.sub(" ", md)), norm_math(math), code
 
@@ -316,7 +329,7 @@ def norm_inline(md: str) -> str:
         if i % 2:  # CODE_RE's one group: the code inside a fence
             out.append(norm_code(seg))
             continue
-        seg, pos = FIGURE_RE.sub(" ", seg), 0
+        seg, pos = unwrap_letters(FIGURE_RE.sub(" ", seg)), 0
         for m in MATH_RE.finditer(seg):
             out += [norm_prose(seg[pos : m.start()]), f"${norm_math(math_body(m))}$"]
             pos = m.end()
@@ -779,7 +792,19 @@ def selftest() -> None:
     assert weights("Erfunden", "[FIGURE: Skizze]")["cer_blocks"] == len("Erfunden")
     assert not any(weights("Erfundener Text", "").values())
     # a stray $ doesn't swap prose and math beyond its paragraph
-    assert split("Preis 5$ pro Stück\n\nDann $x$ gilt") == ("Preis 5$ pro Stück Dann gilt", "x", "")
+    assert split("Preis 5$ pro Stück\n\nDann $x^2$ gilt") == (
+        "Preis 5$ pro Stück Dann gilt",
+        "x^2",
+        "",
+    )
+    # a single letter in math is prose; anything more stays math
+    assert split("$R$ wird zerlegt in \\(a\\) und $R_1$") == ("R wird zerlegt in a und", "R_1", "")
+    assert score("$X$ ist super key von $R$", "X ist super key von R")["cer_text"] == 0.0
+    assert norm_inline("für alle $a$ in $R_1$") == "für alle a in $R_1$"
+    # quote styles are equal, double and single apart
+    assert score('"gutes" Design', "„gutes“ Design")["cer_text"] == 0.0
+    assert score("‚gut‘ und »gut«", "'gut' und \"gut\"")["cer_text"] == 0.0
+    assert score("'gut'", '"gut"')["cer_text"] != 0.0
     assert split("$$\na\n+ b\n$$")[1] == "a+b"  # display math over lines, no blank one
     # words and umlaut_words both search the whole output, German words in \text{} included
     s = score("$\\text{für alle } n$", "für alle $n$")
@@ -819,7 +844,7 @@ def selftest() -> None:
     # figure placeholders, with or without a description, are not prose
     assert score("Text\n\n[FIGURE]", "Text\n\n[FIGURE: DFA mit q_0]")["cer_text"] == 0.0
     # math in a figure description counts nowhere but cer_all, also where parts stay in place
-    assert split("Es gilt $a$.\n\n[FIGURE: Graph, $x$-Achse]")[:2] == ("Es gilt .", "a")
+    assert split("Es gilt $a^2$.\n\n[FIGURE: Graph, $x$-Achse]")[:2] == ("Es gilt .", "a^2")
     assert norm_inline("[FIGURE: Graph, $x$-Achse] Ende") == "Ende"
     # pages drafted from the same family don't count for cer_all_others
     assert others(0.1, "qwen3-vl-8b", "qwen3-vl-8b") is None
