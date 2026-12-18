@@ -52,6 +52,40 @@ that **false accepts ≤ ~2%** (wrong blocks that would skip review). Report the
 rate. That's the number that decides how many hours you'll spend reviewing. Recalibrate after
 every adapter or glossary change (see staleness rules in [review.md](review.md)).
 
+**Block-level truth.** The ground truth is per page; `just calibrate <layout run>` lets every
+layout block claim the span of its page's truth it reads best, exact readings and longer ones first,
+and no two blocks the same text. A block counts as wrong if any character differs, or if truth text
+no block read touches its span in the same truth block: a reading that stops early or skips a line
+matches what it kept exactly, only the text left over shows the omission. T1 is the block's token
+probability, T2 its agreement with a second reader on the same crop (`--with`). The block table,
+with why each wrong block is wrong, goes to `pilot/cache/blocks-<run>.csv`. Usage:
+[pilot.md](pilot.md#steps).
+
+**Strict until the data vouches for it.** A threshold pair only qualifies if the *upper* 95%
+confidence bound of its false-accept rate stays ≤ 2%, not the measured rate. With few blocks that
+bound is high, so the first thresholds accept nothing or very little; they loosen by themselves as
+blocks pile up. Zero errors among n accepted blocks bound the rate at about 3/n, so a kind needs
+**≥ 149 correct accepted blocks** before any of its blocks skips review (one error: ~240). The pilot's
+16 pages have ~290 blocks, of which ~160 text, ~100 formula and one each of code and table: they
+can't certify 2% for any kind, so every block is reviewed until more data arrives. Rare kinds (code,
+tables) may never reach it in the pilot and stay "review all" until review data does.
+
+**Dev pages tune, the holdout measures.** Thresholds fit on the same pages they're scored on look
+better than they are. Dev pages (scans named `dev*.pdf`, [ground-truth.md](ground-truth.md#dev-pages-and-holdout))
+choose the thresholds; the holdout reports the false-accept and review rates. If a kind has too few
+dev blocks to vouch for the target on its own, `calibrate` fits on all pages and cross-validates
+automatically: each page is scored with thresholds fit on the other pages only (blocks of one page
+are correlated, so pages, not blocks, are left out). The same rule chooses the readers: pick them on
+dev pages, read the holdout once, and don't re-tune after looking at it.
+
+**In the pipeline, per course.** The same rule runs on the course's own reviewed blocks: every
+approved or edited block is block-level truth (`dataset/`), and the spot checks of auto-accepted blocks
+([review.md](review.md)) measure the rate where it matters, since reviewed blocks are mostly ones
+that weren't accepted. Different handwriting or notation means different error rates, so **a new
+course starts with "review all"** and gets thresholds once its own blocks vouch for them; the pilot's
+thresholds are only the starting point for the pilot's courses. Recalibration runs after each batch
+of reviews, so the review rate falls as the course goes on.
+
 ## 2. Per-course prompt with a glossary learned from your corrections
 
 Prompt template for reader B, per block kind, filled from `course.toml` + the learned glossary:
@@ -156,7 +190,9 @@ suggestion is only the proposal shown in review. Never applied to math or code.
 QLoRA on a 4-bit 2B/4B model fits in 16 GB (batch size 1, gradient checkpointing). 8B is tight.
 
 **Training data comes for free from review**: every approved or edited block is stored as
-`(crop.png, kind, verified_text, course, prompt_used)` in `dataset/`.
+`(crop.png, kind, verified_text, course, prompt_used)` in `dataset/`. `verified_text` is the block's
+Markdown with LaTeX math, the format the readers produce ([pipeline.md](pipeline.md#content-format-markdown--latex)),
+so it's a training target as it is, with no conversion back from Typst.
 
 ```
 dataset/
@@ -180,9 +216,11 @@ Caveats:
 
 ## Pilot ground truth: don't type from scratch
 
-Run the best-guess pipeline on the pilot pages, then *correct* its output in the review UI. That's
-~3–5× faster than transcribing and tests the UI early. Bias risk: you might accept
-plausible-but-wrong output. So read the ~10 holdout pages carefully, ideally twice.
+Draft each page from the readers' outputs and *correct* the draft against the scan
+(`just truth-compare`, `just truth-draft`, see [ground-truth.md](ground-truth.md)). That's ~3–5× faster
+than transcribing. Bias risk: you might accept plausible-but-wrong output. So read the ~10 holdout
+pages carefully, ideally twice. Dev pages need the same accuracy (a slip makes a correct block count
+as a false accept, or a wrong one a good example), but one careful pass is enough.
 
 ## Sources
 

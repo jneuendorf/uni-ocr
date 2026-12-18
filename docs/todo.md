@@ -24,11 +24,15 @@
       printed handouts and exercise sheets with your handwriting on them (for the triage signals).
 - [x] `uv` project with `mlx-vlm`, pilot harness (`pilot/run.py`, `pilot/eval.py`), smoke-tested
       on a synthetic page. How to use it: [pilot.md](pilot.md).
-- [ ] Run the best-guess model on the pilot pages, then **correct** its output into ground truth: open the
-      scan and the `.md` side by side in Zed and fix the text. Freeze ~10 pages as holdout.
+- [ ] Draft the pilot pages from the readers (`just truth-compare`, `just truth-draft`), then **correct**
+      the drafts into ground truth against the scan ([ground-truth.md](ground-truth.md)). Freeze ~10
+      pages as holdout.
+      Done for 16 holdout pages (`p-test`).
+- [ ] Scan ~20–30 **dev pages** (`pilot/scans/dev*.pdf`) from the same courses, with as much code, tables
+      and drawings as possible, and write their truth (one careful pass). They tune the thresholds and
+      supply few-shot examples, so the holdout only measures ([ground-truth.md](ground-truth.md#dev-pages-and-holdout)).
 - [ ] Run the candidates on the pilot set (`just run <model>`): PaddleOCR-VL 1.8, GLM-OCR, Qwen3-VL-4B and
-      -8B (4-bit), Apple Vision. Optional: Granite-Docling v2 (needs the `docling` CLI, outputs DocTags) and
-      a newer model (OvisOCR2/TeleOCR) if an MLX build exists. `just doctor` shows missing models and
+      -8B (4-bit), Apple Vision, OvisOCR3 (converted locally), Granite-Docling v2 (DocLang → Markdown). `just doctor` shows missing models and
       whether the disk has room for them.
 - [ ] Also try prompting + few-shot with your own crops on the general VLM ([adaptation.md](adaptation.md) steps 2–3).
 - [x] Eval script: CER (all/text/math/code), umlaut words, seconds, peak memory, token probability.
@@ -46,8 +50,12 @@
       whether merging adjacent monospace/indented lines into one code block is needed.
 - [ ] Check: do the parsers give usable **block boxes + types**? Do log-probs separate good from bad
       blocks on our data?
+- [x] Block-level truth and calibration: `just calibrate <layout run> [--with <run>]` matches blocks to
+      the page truth and fits T1/T2 per kind under the upper bound of the false-accept rate, cross-validated
+      while dev blocks are too few ([adaptation.md](adaptation.md#1-calibration-always)). On the 16 holdout
+      pages alone no kind qualifies yet: every block is reviewed.
 - [ ] Pick: primary parser, second-opinion model, thresholds T1/T2 (false-accept ≤ ~2%), initial
-      stop-criterion thresholds.
+      stop-criterion thresholds. Pilot thresholds are provisional: the spot checks confirm them.
 - [ ] Triage signals (line regularity, ink color, reader agreement, layout labels): how well do they separate
       printed-only from handwritten pages, and printed pages with handwriting on them?
 
@@ -68,7 +76,9 @@
       processing / review / done computed from pages and blocks, "waiting for you" with a reason, and the
       triage check at the start of processing, skipped once you confirmed a category after a flag
       ([review.md](review.md#documents-category-first-then-progress)).
-- [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable.
+- [ ] Stages: preprocess → parse → score → emit Typst → assemble → compile, each resumable. Blocks are
+      stored as Markdown + LaTeX in one fixed dialect; Typst only from the emit stage
+      ([pipeline.md](pipeline.md#content-format-markdown--latex)).
 - [ ] Fallback path: crop + `#image` + `needs_review` state. Overrides win at compile time.
 - [ ] Coverage check: ink mask minus block boxes → `orphan` blocks. Second check: Apple Vision lines outside all blocks.
 - [ ] Image-fallback blocks get Apple Vision's rough text in the search index (`approx`).
@@ -80,10 +90,12 @@
 - [ ] Readers A/B/C + voting, as a cascade (B only on A/C disagreement or kinds C can't read). Fingerprints + staleness rules + fast "what's left" query.
 - [ ] Glossary learning from edits (word diff → candidates → `glossary.txt` after ≥2 corrections or `G` key).
 - [ ] Few-shot retry for failed blocks. Measure the per-kind gain and time cost on the holdout.
-- [ ] LaTeX→Typst via `tex2typst`, `mitex` fallback.
+- [ ] Markdown → Typst emit: `tex2typst` in our own Markdown walker vs pandoc's Typst writer, compared on the
+      pilot ground truth (compiled pages); `mitex` fallback; ```` ```typst ```` blocks verbatim.
 - [ ] Figures: crop + binarize/potrace + VLM caption (`brew install potrace`).
-- [ ] Review UI: the one screen (crop | editable proposal with disagreements highlighted | preview),
-      keyboard only, `P` for page context, undo. Approvals write overrides + `dataset/`.
+- [ ] Review UI: the one screen (crop | editable Markdown proposal with disagreements highlighted | preview
+      with KaTeX, Typst only for ```` ```typst ```` blocks), background Typst check, keyboard only, `P` for page
+      context, undo. Approvals write overrides (`.md`) + `dataset/`.
 - [ ] Headless setup: launchd agent, never sleep, restart after power loss, Tailscale for UI access.
 - [ ] Stop criteria + ntfy notifications + daily digest + healthchecks.io heartbeat.
 - [ ] Chapter files: `[[chapter]]` page ranges in `course.toml`, `chapters suggest`, block-ID comments,
@@ -97,10 +109,15 @@
 - [ ] FTS5 search + `search` command.
 - [ ] Scan everything, let the worker run for weeks.
 - [ ] Spot-check sampling of auto-accepted blocks → false-accept metric per course.
+- [ ] Recalibrate per course from its reviewed blocks after each review batch (same rule as `just calibrate`):
+      a new course starts with "review all" until its own blocks vouch for thresholds.
 - [ ] LoRA flywheel: train adapter after ~300–500 corrections, evaluate on holdout, switch if better,
       re-run unapproved blocks.
-- [ ] Experimental figure regeneration: automata (`finite`) and function plots (`lilaq`) first,
-      with side-by-side approval.
+- [ ] Figure pilot: ~20 automata and function plots from the scans, specs written by hand as truth.
+      Measure how often the VLM's spec is right, and whether the round-trip check and the VLM judge agree
+      with you ([pipeline.md](pipeline.md#checking-a-rebuilt-figure-against-the-scan)).
+- [ ] Figure rebuild from specs: automata (`finite`) and function plots (`lilaq`) first, templates +
+      round-trip check + side-by-side approval, if the figure pilot says it pays off.
 - [ ] Automate the LLM check via headless `claude -p` (subscription), with `check_fp` skip, rate-limit
       backoff, findings → `flagged_semantic` review items.
 - [ ] Optional HTML export + Pagefind.

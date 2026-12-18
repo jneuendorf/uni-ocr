@@ -15,11 +15,12 @@ import termios
 import tty
 
 from huggingface_hub import scan_cache_dir
+from huggingface_hub.errors import CacheNotFound
 
 from pilot import run
 
 # ponytail: the pilot hasn't picked its readers yet; update when the pilot decides
-REQUIRED = {run.LAYOUT_REPO, run.MODELS["paddleocr-vl"][0]}
+REQUIRED = {run.LAYOUT_REPO, run.MODELS["paddleocr-vl"].repo}
 
 
 def ask(prompt: str) -> str | None:
@@ -31,7 +32,7 @@ def ask(prompt: str) -> str | None:
     if not sys.stdin.isatty():  # piped input (tests, scripts)
         try:
             line = input(prompt)
-        except (EOFError, KeyboardInterrupt):
+        except EOFError, KeyboardInterrupt:
             return None
         return None if "\x1b" in line else line
     fd = sys.stdin.fileno()
@@ -72,8 +73,12 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    ours = {repo: key for key, (repo, _) in run.MODELS.items()} | {run.LAYOUT_REPO: "layout"}
-    cache = scan_cache_dir()
+    ours = {m.repo: key for key, m in run.MODELS.items()} | {run.LAYOUT_REPO: "layout"}
+    try:
+        cache = scan_cache_dir()
+    except CacheNotFound:  # nothing downloaded yet on this machine
+        print("No models of this project are downloaded.")
+        return
     found = sorted(
         (r for r in cache.repos if r.repo_id in ours),
         key=lambda r: (r.repo_id not in REQUIRED, r.repo_id),

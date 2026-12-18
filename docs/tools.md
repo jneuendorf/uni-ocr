@@ -47,14 +47,15 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 
 | Model | Size | License | Why it's interesting | Mac path |
 |-------|------|---------|----------------------|----------|
-| **PaddleOCR-VL** (1.6; the pilot uses 1.8) | ~0.9B | Apache-2.0 | 1.6: #1 on OmniDocBench v1.6 (~96.3). Layout stage (PP-DocLayout) detects text/table/formula/chart **with boxes** and reading order. | `mlx-community/PaddleOCR-VL-1.8-4bit` via mlx-vlm (pilot) |
-| **GLM-OCR** (Z.ai) | 0.9B | open (check) | ~95.2 OmniDocBench. Claims handwriting and photographed notes. Uses PP-DocLayout-V3 then parallel region recognition. In one prescription-handwriting test it was ~10× better than Tesseract. | mlx-vlm; `mlx4ocr` (pre-alpha) wraps it |
-| **MinerU 2.5 / 2.5-Pro** | 1.2B | AGPL-ish (check) | ~95.8 OmniDocBench, strong on formulas and tables. | No official Apple-Silicon path, only community MLX ports. |
-| **Docling + Granite-Docling** (IBM) | 258M / v2 500M / 2B | Apache-2.0 / MIT | Full framework: DoclingDocument JSON with **provenance boxes per element**, exports Markdown/HTML. Auto-selects MLX on Apple Silicon. | `pip install docling mlx-vlm`, `--pipeline vlm` |
+| **PaddleOCR-VL 1.8** | ~0.9B | Apache-2.0 | Primary candidate. Vendor-reported ~97.4 on OmniDocBench v1.6 (1.6 had ~96.3), not yet independently confirmed. Layout stage (PP-DocLayout) detects text/table/formula/chart **with boxes** and reading order. | `mlx-community/PaddleOCR-VL-1.8-4bit` via mlx-vlm (pilot) |
+| **GLM-OCR** (Z.ai) | 0.9B | MIT (weights), Apache-2.0 (code) | ~95.2 OmniDocBench. Claims handwriting and photographed notes. Uses PP-DocLayout-V3 then parallel region recognition. In one prescription-handwriting test it was ~10× better than Tesseract. | mlx-vlm; `mlx4ocr` (pre-alpha) wraps it |
+| **MinerU 2.5 / 2.5-Pro** | 1.2B | Apache-2.0 (weights), own license for the MinerU code (not plain OSI) | ~95.8 OmniDocBench, strong on formulas and tables. Not in the pilot: unclear code license and no official Apple-Silicon path. | Only community MLX ports. |
+| **Docling + Granite-Docling** (IBM) | 258M / v2 500M / 2B | Apache-2.0 / MIT | Full framework: DoclingDocument JSON with **provenance boxes per element**, exports Markdown/HTML. We keep our own block format and don't build on Docling. Granite-Docling v2 500M (Apache-2.0, German listed, claims handwriting) is in the pilot as the smallest reader, the one for 16 GB machines. It writes **DocLang** (successor of DocTags), converted to Markdown with `docling-core`. | Official MLX build `ibm-granite/granite-docling-v2-500m-mlx` via mlx-vlm (pilot) |
 | **dots.ocr / dots.mocr** | ~3B | MIT-ish | ~84 olmOCR-Bench, single-model layout+content. | mlx-vlm lists DOTS OCR |
 | **olmOCR 2** (AllenAI) | 7B | Apache-2.0 | ~82 olmOCR-Bench, clean Markdown. Official runner needs a GPU, but it's Qwen-VL-based so MLX 4-bit conversion is possible. | community MLX |
 | **Chandra OCR 2** (Datalab) | ~9B | modified OpenRAIL (revenue cap, fine for personal use) | ~86 olmOCR-Bench, has a "handwritten notes" category, strong tables. | Tight at 16 GB, 4-bit only |
-| Newer (late 2026): TeleOCR, OvisOCR2/3 | ~1–2B | Apache-2.0 | Even higher reported OmniDocBench scores. An OvisOCR2 MLX 4-bit build exists. Worth including in the pilot. | mlx (community) |
+| **OvisOCR3** (late 2026) | 0.8B | Apache-2.0 | High reported OmniDocBench scores. Qwen3.5 architecture, so mlx-vlm runs it. The pilot converts the original weights itself (first `just run ovisocr3`) rather than use a build from an unknown uploader. | mlx-vlm, own 4-bit conversion |
+| Newer (late 2026): TeleOCR, OvisOCR2 | ~1–2B | Apache-2.0 | Even higher reported OmniDocBench scores. Superseded by OvisOCR3 for the pilot. | mlx (community) |
 
 ### General VLMs (fallback / second opinion / figure-to-code)
 
@@ -67,15 +68,15 @@ The notes are mostly German, and most OCR leaderboards are English/Chinese. Cons
 
 | Tool | Notes |
 |------|-------|
-| **TexTeller** | Image → LaTeX, trained on 80M formulas incl. handwritten, reported SOTA on handwritten and printed formulas. Small, runs on CPU/MPS. |
-| UniMERNet | Strong printed formula recognizer, heavier. |
+| **TexTeller** (Apache-2.0) | Image → LaTeX, trained on 80M formulas incl. handwritten, reported SOTA on handwritten and printed formulas. ~300M (ViT encoder + TrOCR decoder). Reader C for formulas. The pilot runs it with PyTorch on the GPU (`just texteller`, own dependency group): onnxruntime has no wheels for Python 3.15 yet and mlx-vlm lacks its architecture. If it wins, porting it to MLX (ViT + TrOCR decoder) drops the PyTorch dependency. |
+| UniMERNet (Apache-2.0) | Strong printed formula recognizer, heavier. Its CDM metric compares rendered formulas instead of strings. **Fallback for TexTeller**: if TexTeller is weak on our formulas (pilot `cer_math`) or its project goes stale, UniMERNet takes over reader C for formulas. |
 | pix2tex (LaTeX-OCR) | Classic, printed only. Superseded. |
 
 ### Classic OCR (cheap baseline, line boxes + confidences)
 
 | Tool | Notes |
 |------|-------|
-| **Apple Vision** (`VNRecognizeTextRequest`) | Free, on-device, ~0.15 s/page, decent **handwriting** in English/German etc. Returns each line's text, corners (→ text direction, so it also detects sideways pages) and a confidence. In accurate mode that confidence was always 1.0 in the pilot, so it's useless as a signal. Can't do math. Used for orientation, as reader C, for the coverage check and for search text of image fallbacks (see [pipeline.md](pipeline.md)). Python access via `pyobjc-framework-vision`, which is in the pilot. |
+| **Apple Vision** (`VNRecognizeTextRequest`) | Free, on-device, ~0.15 s/page, decent **handwriting** in English/German etc. Returns each line's text, corners (→ text direction, so it also detects sideways pages) and a confidence. In accurate mode that confidence was 1.0 on print and only 0.3, 0.5 or 1.0 on handwriting in the pilot, too coarse to be a signal. Can't do math. Used for orientation, as reader C, for the coverage check and for search text of image fallbacks (see [pipeline.md](pipeline.md)). Python access via `pyobjc-framework-vision`, which is in the pilot. |
 | Tesseract 5 | Printed text only. Hopeless on handwriting. |
 | PP-OCRv5 (PaddleOCR) | Tiny (5M), surprisingly good on handwriting in one benchmark. |
 | Surya (Datalab) | Layout + line OCR + reading order. Also powers **Marker** (PDF → Markdown/JSON, optional LLM pass). |
@@ -106,9 +107,10 @@ Prefer whatever the chosen parser already uses rather than adding a separate one
 | codly / built-in `raw` | Code listings with highlighting. |
 | table (built-in) | Tables. |
 
-Generating figure code is the speculative part: a VLM can turn a clean automaton or function sketch into
-`finite`/`lilaq` code reasonably well, but freehand diagrams with dense labels will often be wrong.
-That's why it's gated (see [pipeline.md](pipeline.md#figures)).
+Rebuilding figures is the speculative part: a VLM can read a clean automaton or function sketch into
+its structure reasonably well, but freehand diagrams with dense labels will often be wrong. So the VLM
+writes a small spec that a template turns into `finite`/`lilaq` code, and the result is checked by
+reading the render back (see [pipeline.md](pipeline.md#figures)).
 
 ## 5. Figure images (when not regenerated)
 
